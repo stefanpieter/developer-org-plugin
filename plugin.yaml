@@ -1,0 +1,24 @@
+name: developer-org-plugin
+version: 0.1.0
+manifest_version: 1
+api_version: 1
+description: Generic read-only developer organisation views backed by an external pack.
+author: Developer Org Plugin contributors
+kind: standalone
+license: MIT
+tags:
+  - dashboard
+  - desktop
+  - organisation
+provides_tools: []
+provides_hooks: []
+requires_env: []
+python_dependencies:
+  - "PyYAML>=6.0,<7.0"
+  - "packaging>=23.0,<27.0"
+config_schema:
+  pack_path:
+    type: str
+    default: ""
+    description: Absolute path to a compatible external organisation-pack directory.
+    required: false

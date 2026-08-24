@@ -1,0 +1,17 @@
+lead:
+  id: delivery-lead
+  label: Delivery Lead
+  title: Engineering lead
+  summary: Coordinates priorities and reviews delivery evidence.
+sections:
+  - id: product-engineering
+    label: Product Engineering
+    roles:
+      - id: application-developer
+        label: Application Developer
+        title: Implementation
+        summary: Builds scoped and reviewed product changes.
+      - id: quality-reviewer
+        label: Quality Reviewer
+        title: Verification
+        summary: Verifies behaviour and records reusable evidence.

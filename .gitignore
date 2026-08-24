@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Packaging
+/build/
+/dist/
+*.egg-info/
+
+# Local Hermes and runtime state
+.hermes/
+.env
+*.db
+*.db-shm
+*.db-wal
+logs/
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/

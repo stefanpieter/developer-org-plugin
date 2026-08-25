@@ -143,6 +143,46 @@ def test_package_verifier_reports_public_selected_pack_failure_without_path(
     assert str(missing_pack) not in completed.stdout
 
 
+def test_package_verifier_sanitises_unexpected_selected_pack_failure(
+    tmp_path: Path,
+):
+    selected_pack = (tmp_path / "private-pack-path-sentinel").resolve()
+    selected_pack.mkdir()
+    selected_pack.joinpath("pack.yaml").write_text(
+        "a: " + "[" * 2000 + "0" + "]" * 2000,
+        encoding="utf-8",
+    )
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(VERIFIER),
+            "--root",
+            str(REPO_ROOT),
+            "--pack-path",
+            str(selected_pack),
+            "--json",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 1
+    report = json.loads(completed.stdout)
+    assert report["ok"] is False
+    assert report["selected_pack"] == {
+        "status": "failed",
+        "code": "selected_pack_verification_failed",
+        "message": "Selected organisation pack could not be verified.",
+    }
+    assert completed.stderr == ""
+    assert len(completed.stdout.encode("utf-8")) < 2_048
+    assert str(selected_pack) not in completed.stdout
+    assert str(REPO_ROOT) not in completed.stdout
+
+
 def test_operations_explains_backend_restart_boundary():
     operations = (REPO_ROOT / "docs" / "operations.md").read_text(
         encoding="utf-8"
@@ -179,6 +219,25 @@ def test_operations_gives_ordered_validate_configure_enable_confirm_restart_flow
         assert success_field in operations
 
 
+def test_operations_discloses_selected_pack_success_privacy_boundary():
+    operations = (REPO_ROOT / "docs" / "operations.md").read_text(
+        encoding="utf-8"
+    )
+    selected_pack_guidance = operations.split(
+        "A successful `selected_pack` field", 1
+    )[1].split("3. Set `plugins.entries", 1)[0]
+
+    assert "omits local paths and pack file contents" in selected_pack_guidance
+    assert (
+        "includes the organisation-controlled `id` and `label`"
+        in selected_pack_guidance
+    )
+    assert (
+        "Operators must redact `id` and `label` before sharing"
+        in selected_pack_guidance
+    )
+
+
 def test_operations_names_the_separate_desktop_opt_in_path():
     operations = (REPO_ROOT / "docs" / "operations.md").read_text(
         encoding="utf-8"
@@ -208,6 +267,7 @@ def test_operations_maps_every_public_pack_error_to_an_action():
         "invalid_role_mappings",
         "invalid_theme",
         "invalid_links",
+        "selected_pack_verification_failed",
     )
 
     for code in error_codes:

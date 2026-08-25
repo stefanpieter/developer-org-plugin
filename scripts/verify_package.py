@@ -98,6 +98,12 @@ def _selected_pack(root: Path, pack_path: Path) -> dict[str, Any]:
             "code": exc.code,
             "message": str(exc),
         }
+    except Exception:
+        return {
+            "status": "failed",
+            "code": "selected_pack_verification_failed",
+            "message": "Selected organisation pack could not be verified.",
+        }
     return {
         "status": "passed",
         "schema_version": pack["schema_version"],

@@ -57,9 +57,11 @@ The installation remains disabled while you complete this sequence:
    ```
 
    The verifier also runs the source-package checks. It does not install or enable
-   the plugin, and its selected-pack result omits the pack path and organisation
-   content. Stop unless the top-level `ok` value and selected-pack status are both
-   successful.
+   the plugin. Its selected-pack result omits local paths and pack file contents,
+   but successful output includes the organisation-controlled `id` and `label`.
+   Those fields may identify a private team or organisation.
+   Operators must redact `id` and `label` before sharing verifier output. Stop
+   unless the top-level `ok` value and selected-pack status are both successful.
 3. Set `plugins.entries.developer-org-plugin.settings.pack_path` in `config.yaml`
    to the same validated absolute directory. This setting does not enable the
    plugin.
@@ -140,6 +142,7 @@ same selected-pack command before enabling or restarting anything:
 | `invalid_role_mappings` | Map each source role to an id that exists in the validated organisation chart. |
 | `invalid_theme` | Keep only valid theme values and ensure `header_asset` names a declared asset id. |
 | `invalid_links` | Use bounded HTTP or HTTPS links with a host and without embedded credentials. |
+| `selected_pack_verification_failed` | Keep the plugin disabled, confirm the verifier revision, and report this public code without sharing pack files or local paths. |
 
 - If the dashboard backend was just enabled or replaced, confirm that the required
   gateway/dashboard restart occurred before diagnosing its API routes.

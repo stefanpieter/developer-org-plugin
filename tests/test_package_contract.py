@@ -7,6 +7,11 @@ from pathlib import Path
 
 import yaml
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
+    import tomli as tomllib  # type: ignore[import-not-found]
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.1.0"
 
@@ -48,9 +53,23 @@ def test_required_generic_plugin_tree_exists():
     assert missing == []
 
 
-def test_version_is_consistent_across_manifests_metadata_and_cache_keys():
-    import tomllib
+def test_repository_local_virtual_environment_is_ignored_only_at_root():
+    root_environment = subprocess.run(
+        ["git", "check-ignore", "--quiet", "--", ".venv/pyvenv.cfg"],
+        cwd=REPO_ROOT,
+        check=False,
+    )
+    nested_environment = subprocess.run(
+        ["git", "check-ignore", "--quiet", "--", "nested/.venv/pyvenv.cfg"],
+        cwd=REPO_ROOT,
+        check=False,
+    )
 
+    assert root_environment.returncode == 0
+    assert nested_environment.returncode == 1
+
+
+def test_version_is_consistent_across_manifests_metadata_and_cache_keys():
     plugin_manifest = yaml.safe_load(read_required("plugin.yaml"))
     dashboard_manifest = json.loads(read_required("dashboard/manifest.json"))
     project = tomllib.loads(read_required("pyproject.toml"))["project"]
@@ -73,8 +92,6 @@ def test_version_is_consistent_across_manifests_metadata_and_cache_keys():
 
 
 def test_test_extra_declares_bounded_suite_dependencies():
-    import tomllib
-
     project = tomllib.loads(read_required("pyproject.toml"))["project"]
 
     assert project["optional-dependencies"]["test"] == [
@@ -83,6 +100,7 @@ def test_test_extra_declares_bounded_suite_dependencies():
         "httpx2>=2.7,<2.8",
         "pytest>=8,<9",
         "starlette>=1.3.1,<1.4",
+        "tomli>=2.0.1,<3.0; python_version < '3.11'",
     ]
 
 
@@ -170,8 +188,6 @@ def test_security_names_conditional_private_vulnerability_route():
 
 
 def test_public_repository_metadata_and_documentation_contract():
-    import tomllib
-
     project = tomllib.loads(read_required("pyproject.toml"))["project"]
     readme = read_required("README.md")
     operations = read_required("docs/operations.md")

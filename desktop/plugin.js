@@ -22,11 +22,11 @@ function count(value) {
 const EVIDENCE_COPY = {
   measured: {
     label: "Measured",
-    message: "Complete aggregate evidence for this source.",
+    message: "Bounded aggregate evidence snapshot for this source.",
   },
   partial: {
     label: "Partial",
-    message: "Some aggregate evidence is shown; this source scan was incomplete.",
+    message: "Bounded aggregate evidence snapshot; displayed values may be incomplete.",
   },
   unavailable: {
     label: "Unavailable",
@@ -39,7 +39,15 @@ function evidenceState(source) {
   return source.error ? "partial" : "measured";
 }
 
-function EvidenceStatus({ state }) {
+function delegationWindow(days) {
+  const projected = Number(days);
+  if (!Number.isInteger(projected) || projected < 1 || projected > 3650) return "";
+  return ` Delegation window: ${projected.toLocaleString()} ${
+    projected === 1 ? "day." : "days."
+  }`;
+}
+
+function EvidenceStatus({ state, windowDays }) {
   const projected = EVIDENCE_COPY[state] ? state : "unavailable";
   const copy = EVIDENCE_COPY[projected];
   return jsx("div", {
@@ -49,7 +57,7 @@ function EvidenceStatus({ state }) {
       color: "var(--ui-text-secondary)",
     },
     "data-evidence-state": projected,
-    children: `${copy.label}: ${copy.message}`,
+    children: `${copy.label}: ${copy.message}${delegationWindow(windowDays)}`,
   });
 }
 
@@ -222,7 +230,10 @@ function LoadedOrganisation({ ctx, data }) {
                   style: { borderColor: "var(--ui-stroke-secondary)" },
                   children: [
                     jsx("h3", { className: "text-sm font-medium", children: "Delegation source" }),
-                    jsx(EvidenceStatus, { state: delegateState }),
+                    jsx(EvidenceStatus, {
+                      state: delegateState,
+                      windowDays: delegates.window_days,
+                    }),
                   ],
                 }),
                 jsxs("div", {
@@ -347,10 +358,28 @@ function OrganisationPage({ ctx }) {
     });
   }
   if (summary.isError || !summary.data) {
-    return jsx("main", {
-      className: "p-4 text-sm",
+    return jsxs("main", {
+      className: "flex flex-col gap-3 p-4 text-sm",
       style: { color: "var(--ui-text-secondary)" },
-      children: "Organisation data is unavailable.",
+      children: [
+        jsx("p", { children: "Organisation data is unavailable." }),
+        jsx("p", {
+          children:
+            "Run the selected-pack verifier and check the plugin configuration, then retry.",
+        }),
+        jsx("button", {
+          type: "button",
+          className: "w-fit rounded border px-2 py-1",
+          style: {
+            borderColor: "var(--ui-stroke-secondary)",
+            color: "var(--ui-text-secondary)",
+          },
+          onClick: () => {
+            void summary.refetch();
+          },
+          children: "Retry",
+        }),
+      ],
     });
   }
   return jsx(LoadedOrganisation, { ctx, data: summary.data });

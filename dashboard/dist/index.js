@@ -24,11 +24,11 @@
   var EVIDENCE_COPY = {
     measured: {
       label: "Measured",
-      message: "Complete aggregate evidence for this source.",
+      message: "Bounded aggregate evidence snapshot for this source.",
     },
     partial: {
       label: "Partial",
-      message: "Some aggregate evidence is shown; this source scan was incomplete.",
+      message: "Bounded aggregate evidence snapshot; displayed values may be incomplete.",
     },
     unavailable: {
       label: "Unavailable",
@@ -41,6 +41,16 @@
     return source.error ? "partial" : "measured";
   }
 
+  function delegationWindow(days) {
+    var projected = Number(days);
+    if (!Number.isInteger(projected) || projected < 1 || projected > 3650) return "";
+    return (
+      " Delegation window: " +
+      projected.toLocaleString() +
+      (projected === 1 ? " day." : " days.")
+    );
+  }
+
   function EvidenceStatus(props) {
     var state = EVIDENCE_COPY[props.state] ? props.state : "unavailable";
     var copy = EVIDENCE_COPY[state];
@@ -50,7 +60,11 @@
         className: "developer-org-evidence-status",
         "data-evidence-state": state,
       },
-      h("strong", null, copy.label + ": " + copy.message)
+      h(
+        "strong",
+        null,
+        copy.label + ": " + copy.message + delegationWindow(props.windowDays)
+      )
     );
   }
 
@@ -165,7 +179,10 @@
           "div",
           { className: "developer-org-evidence" },
           h("h4", null, "Delegated sessions by role"),
-          h(EvidenceStatus, { state: delegateState }),
+          h(EvidenceStatus, {
+            state: delegateState,
+            windowDays: delegates.window_days,
+          }),
           delegateState === "unavailable"
             ? h(
                 "p",
@@ -403,6 +420,12 @@
     var reloadToken = reloadState[0];
     var setReloadToken = reloadState[1];
 
+    function reload() {
+      setReloadToken(function (value) {
+        return value + 1;
+      });
+    }
+
     useEffect(
       function () {
         var cancelled = false;
@@ -430,16 +453,30 @@
       return h(
         "main",
         { className: "developer-org-root" },
-        h("div", { className: "developer-org-error" }, "Organisation data is unavailable.")
+        h(
+          "div",
+          { className: "developer-org-error" },
+          h("p", null, "Organisation data is unavailable."),
+          h(
+            "p",
+            null,
+            "Run the selected-pack verifier and check the plugin configuration, then retry."
+          ),
+          h(
+            "button",
+            {
+              className: "developer-org-button",
+              type: "button",
+              onClick: reload,
+            },
+            "Retry"
+          )
+        )
       );
     }
     return h(LoadedPage, {
       summary: view.summary,
-      onReload: function () {
-        setReloadToken(function (value) {
-          return value + 1;
-        });
-      },
+      onReload: reload,
     });
   }
 

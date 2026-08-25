@@ -112,6 +112,58 @@ def test_loads_configured_compatible_pack_and_counts_roles(tmp_path: Path):
     assert "source" not in loaded
 
 
+@pytest.mark.parametrize("operation", ["load", "asset"])
+def test_pack_operations_accept_symlinked_ancestor(
+    tmp_path: Path, operation: str
+):
+    loader = load_pack_loader()
+    physical_parent = tmp_path / "physical-parent"
+    physical_parent.mkdir()
+    pack = write_demo_pack(physical_parent)
+    alias_parent = tmp_path / "alias-parent"
+    alias_parent.symlink_to(physical_parent, target_is_directory=True)
+    configured = alias_parent / pack.name
+
+    assert alias_parent.is_symlink()
+    assert not configured.is_symlink()
+    assert configured.resolve(strict=True) == pack.resolve(strict=True)
+
+    if operation == "load":
+        loaded = loader.load_organization_pack(configured)
+
+        assert loaded["id"] == "demo-engineering"
+        assert loaded["counts"] == {"sections": 1, "roles": 2}
+        return
+
+    asset = pack / "assets" / "diagram.svg"
+    asset.write_bytes(b"<svg/>\n")
+    metadata = yaml.safe_load((pack / "pack.yaml").read_text(encoding="utf-8"))
+    metadata["assets"] = {"diagram": "assets/diagram.svg"}
+    (pack / "pack.yaml").write_text(
+        yaml.safe_dump(metadata, sort_keys=False), encoding="utf-8"
+    )
+
+    content, media_type = loader.read_organization_pack_asset(configured, "diagram")
+
+    assert content == b"<svg/>\n"
+    assert media_type == "image/svg+xml"
+
+
+def test_unresolvable_symlinked_ancestor_reports_pack_not_found(tmp_path: Path):
+    loader = load_pack_loader()
+    missing_target = tmp_path / "private-missing-root-sentinel"
+    alias_parent = tmp_path / "broken-ancestor-alias"
+    alias_parent.symlink_to(missing_target, target_is_directory=True)
+    configured = alias_parent / "demo-pack"
+
+    with pytest.raises(loader.PackValidationError) as caught:
+        loader.load_organization_pack(configured)
+
+    assert caught.value.code == "pack_not_found"
+    assert str(alias_parent) not in str(caught.value)
+    assert str(missing_target) not in str(caught.value)
+
+
 def test_rejects_unsupported_pack_schema_version(tmp_path: Path):
     loader = load_pack_loader()
     pack = write_demo_pack(tmp_path)
@@ -150,6 +202,29 @@ def test_rejects_configured_pack_path_with_traversal(tmp_path: Path):
 
     assert caught.value.code == "unsafe_pack_path"
     assert str(tmp_path) not in str(caught.value)
+
+
+def test_rejects_relative_configured_pack_path():
+    loader = load_pack_loader()
+
+    with pytest.raises(loader.PackValidationError) as caught:
+        loader.load_organization_pack(Path("relative-pack"))
+
+    assert caught.value.code == "unsafe_pack_path"
+    assert "relative-pack" not in str(caught.value)
+
+
+def test_rejects_final_configured_pack_root_symlink(tmp_path: Path):
+    loader = load_pack_loader()
+    pack = write_demo_pack(tmp_path)
+    linked_pack = tmp_path / "linked-pack"
+    linked_pack.symlink_to(pack, target_is_directory=True)
+
+    with pytest.raises(loader.PackValidationError) as caught:
+        loader.load_organization_pack(linked_pack)
+
+    assert caught.value.code == "unsafe_pack_path"
+    assert str(pack) not in str(caught.value)
 
 
 def test_rejects_pack_file_symlink_escape(tmp_path: Path):

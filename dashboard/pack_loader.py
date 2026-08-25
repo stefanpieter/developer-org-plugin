@@ -67,10 +67,23 @@ class _PackFileNotFound(PackValidationError):
 def _pack_root(configured_path: str | Path) -> Path:
     if not isinstance(configured_path, (str, Path)) or not str(configured_path).strip():
         raise PackValidationError("pack_path_not_configured")
-    raw = Path(configured_path).expanduser()
-    if not raw.is_absolute() or ".." in raw.parts or raw.is_symlink():
+    try:
+        raw = Path(configured_path).expanduser()
+    except (OSError, RuntimeError, ValueError):
+        raise PackValidationError("pack_not_found") from None
+    if not raw.is_absolute() or ".." in raw.parts:
         raise PackValidationError("unsafe_pack_path")
-    return raw
+    try:
+        if raw.is_symlink():
+            raise PackValidationError("unsafe_pack_path")
+        # Resolve ancestor aliases only. The final component remains subject to
+        # the descriptor walk's O_NOFOLLOW check, including after a path race.
+        canonical_parent = raw.parent.resolve(strict=True)
+    except PackValidationError:
+        raise
+    except (OSError, RuntimeError, ValueError):
+        raise PackValidationError("pack_not_found") from None
+    return canonical_parent / raw.name
 
 
 def _contained_file(root: Path, value: Any, *, required: bool) -> Path | None:

@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VERIFIER = REPO_ROOT / "scripts" / "verify_package.py"
@@ -109,6 +113,92 @@ def test_package_verifier_reports_sanitised_selected_pack_success(tmp_path: Path
         "counts": {"sections": 1, "roles": 3},
     }
     assert str(REPO_ROOT) not in completed.stdout
+
+
+def test_package_verifier_accepts_selected_pack_through_symlinked_ancestor(
+    tmp_path: Path,
+):
+    physical_parent = tmp_path / "physical-parent"
+    physical_parent.mkdir()
+    selected_pack = physical_parent / "demo-pack"
+    shutil.copytree(REPO_ROOT / "demo-pack", selected_pack)
+    alias_parent = tmp_path / "alias-parent"
+    alias_parent.symlink_to(physical_parent, target_is_directory=True)
+    configured = alias_parent / selected_pack.name
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(VERIFIER),
+            "--root",
+            str(REPO_ROOT),
+            "--pack-path",
+            str(configured),
+            "--json",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    report = json.loads(completed.stdout)
+    assert report["selected_pack"] == {
+        "status": "passed",
+        "schema_version": "1.0.0",
+        "id": "demo-engineering",
+        "label": "Demo Engineering",
+        "counts": {"sections": 1, "roles": 3},
+    }
+    assert completed.stderr == ""
+    assert str(configured) not in completed.stdout
+    assert str(selected_pack) not in completed.stdout
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin" or not Path("/tmp").is_symlink(),
+    reason="requires the normal macOS /tmp ancestor alias",
+)
+def test_package_verifier_accepts_macos_tmp_alias_for_selected_pack():
+    with tempfile.TemporaryDirectory(
+        prefix="developer-org-plugin-selected-pack-", dir="/tmp"
+    ) as temporary_directory:
+        temporary_root = Path(temporary_directory)
+        selected_pack = temporary_root / "demo-pack"
+        shutil.copytree(REPO_ROOT / "demo-pack", selected_pack)
+        physical_pack = selected_pack.resolve(strict=True)
+
+        assert selected_pack != physical_pack
+
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(VERIFIER),
+                "--root",
+                str(REPO_ROOT),
+                "--pack-path",
+                str(selected_pack),
+                "--json",
+            ],
+            cwd=temporary_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    report = json.loads(completed.stdout)
+    assert report["selected_pack"] == {
+        "status": "passed",
+        "schema_version": "1.0.0",
+        "id": "demo-engineering",
+        "label": "Demo Engineering",
+        "counts": {"sections": 1, "roles": 3},
+    }
+    assert completed.stderr == ""
+    assert str(selected_pack) not in completed.stdout
+    assert str(physical_pack) not in completed.stdout
 
 
 def test_package_verifier_reports_public_selected_pack_failure_without_path(

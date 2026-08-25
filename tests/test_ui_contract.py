@@ -263,3 +263,229 @@ def test_desktop_query_key_qualifies_connection_and_profile():
     assert "useValue(host.state.connectionId)" in source
     assert "useValue(host.state.profile)" in source
     assert "summaryQueryKey(activeConnection, activeProfile)" in source
+
+
+def test_dashboard_telemetry_rendering_distinguishes_evidence_states():
+    source = DASHBOARD_JS.read_text(encoding="utf-8")
+    telemetry = re.search(
+        r"  function list\(value\) \{.*?(?=  function fetchHeaderAsset)",
+        source,
+        flags=re.DOTALL,
+    )
+
+    assert telemetry is not None, "dashboard telemetry renderer is not independently testable"
+    script = "\n".join(
+        [
+            "function h(type, props, ...children) {",
+            "  const projected = Object.assign({}, props || {});",
+            "  if (children.length) projected.children = children;",
+            "  return typeof type === 'function'",
+            "    ? type(projected)",
+            "    : { type, props: projected, children };",
+            "}",
+            "function text(node) {",
+            "  if (node === null || node === undefined || node === false) return [];",
+            "  if (Array.isArray(node)) return node.flatMap(text);",
+            "  if (typeof node === 'object') return text(node.children);",
+            "  return [String(node)];",
+            "}",
+            telemetry.group(0),
+            "const pack = {",
+            "  assets: {},",
+            "  organization: { lead: { id: 'lead', label: 'Lead' }, sections: [] },",
+            "};",
+            "const privateError = 'internal detail at private/runtime/state.db';",
+            "function summary(kind) {",
+            "  const available = kind !== 'unavailable';",
+            "  const error = kind === 'measured' ? null : privateError;",
+            "  return {",
+            "    pack,",
+            "    telemetry: {",
+            "      delegates: {",
+            "        available, error,",
+            "        delegate_calls: kind === 'partial' ? 3 : 0,",
+            "        child_sessions: kind === 'partial' ? 2 : 0,",
+            "        active_child_sessions: kind === 'partial' ? 1 : 0,",
+            "        unmapped_child_sessions: 0,",
+            "        role_sessions: kind === 'partial' ? { developer: 2 } : {},",
+            "      },",
+            "      standalone_runs: {",
+            "        available, error,",
+            "        counts: { succeeded: kind === 'partial' ? 4 : 0, failed: kind === 'partial' ? 1 : 0 },",
+            "        role_runs: kind === 'partial' ? { developer: { total: 5 } } : {},",
+            "      },",
+            "      codex_quota: {",
+            "        available, error,",
+            "        models: [{",
+            "          model: kind === 'unavailable' ? 'hidden-model' : kind + '-model',",
+            "          primary: { remaining_percent: 0 },",
+            "        }],",
+            "      },",
+            "    },",
+            "  };",
+            "}",
+            "const rendered = {};",
+            "for (const kind of ['measured', 'partial', 'unavailable']) {",
+            "  rendered[kind] = text(TelemetryPanel({ summary: summary(kind) })).join(' | ');",
+            "}",
+            "process.stdout.write(JSON.stringify(rendered));",
+        ]
+    )
+    completed = subprocess.run(
+        ["node", "--input-type=module", "--eval", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rendered = json.loads(completed.stdout)
+
+    assert rendered["measured"].count(
+        "Measured: Complete aggregate evidence for this source."
+    ) == 3
+    assert "0 child sessions" in rendered["measured"]
+    assert "0 failed" in rendered["measured"]
+    assert "measured-model | 0% remaining" in rendered["measured"]
+    assert "Measured: 0 delegated role sessions." in rendered["measured"]
+    assert "Measured: 0 standalone role runs." in rendered["measured"]
+    assert "Quota snapshot (requested by default)" in rendered["measured"]
+    assert "Optional quota snapshot" not in rendered["measured"]
+
+    assert rendered["partial"].count(
+        "Partial: Some aggregate evidence is shown; this source scan was incomplete."
+    ) == 3
+    assert "2 child sessions" in rendered["partial"]
+    assert "1 failed" in rendered["partial"]
+    assert "partial-model | 0% remaining" in rendered["partial"]
+
+    assert rendered["unavailable"].count(
+        "Unavailable: No measured values are available for this source."
+    ) == 3
+    assert "0 child sessions" not in rendered["unavailable"]
+    assert "0 failed" not in rendered["unavailable"]
+    assert "0% remaining" not in rendered["unavailable"]
+    assert "hidden-model" not in rendered["unavailable"]
+    assert all(
+        "internal detail at private/runtime/state.db" not in value
+        for value in rendered.values()
+    )
+
+
+def test_dashboard_evidence_states_use_scoped_design_token_styles():
+    css = DASHBOARD_CSS.read_text(encoding="utf-8")
+
+    for selector in (
+        ".developer-org-evidence-status {",
+        '.developer-org-evidence-status[data-evidence-state="partial"] {',
+        '.developer-org-evidence-status[data-evidence-state="unavailable"] {',
+    ):
+        assert selector in css
+    assert "var(--color-border)" in css
+    assert "var(--color-muted-foreground)" in css
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b", css)
+    assert not re.search(r"\brgba?\(", css)
+
+
+def test_desktop_telemetry_rendering_distinguishes_evidence_states():
+    source = DESKTOP_JS.read_text(encoding="utf-8")
+    telemetry = re.search(
+        r"^function list\(value\) \{.*?(?=^function OrganisationPage)",
+        source,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+
+    assert telemetry is not None, "Desktop telemetry renderer is not independently testable"
+    script = "\n".join(
+        [
+            "function element(type, props) {",
+            "  const projected = props || {};",
+            "  return typeof type === 'function'",
+            "    ? type(projected)",
+            "    : { type, children: projected.children };",
+            "}",
+            "const jsx = element;",
+            "const jsxs = element;",
+            "function ScrollArea(props) { return props.children; }",
+            "function text(node) {",
+            "  if (node === null || node === undefined || node === false) return [];",
+            "  if (Array.isArray(node)) return node.flatMap(text);",
+            "  if (typeof node === 'object') return text(node.children);",
+            "  return [String(node)];",
+            "}",
+            telemetry.group(0),
+            "const pack = {",
+            "  assets: {}, links: [],",
+            "  organization: {",
+            "    lead: { label: 'Lead', title: 'Lead role', summary: '' },",
+            "    sections: [],",
+            "  },",
+            "};",
+            "const privateError = 'internal detail at private/runtime/state.db';",
+            "function summary(kind) {",
+            "  const available = kind !== 'unavailable';",
+            "  const error = kind === 'measured' ? null : privateError;",
+            "  return {",
+            "    pack,",
+            "    telemetry: {",
+            "      delegates: {",
+            "        available, error,",
+            "        delegate_calls: kind === 'partial' ? 3 : 0,",
+            "        child_sessions: kind === 'partial' ? 2 : 0,",
+            "        active_child_sessions: kind === 'partial' ? 1 : 0,",
+            "        unmapped_child_sessions: 0,",
+            "      },",
+            "      standalone_runs: {",
+            "        available, error,",
+            "        counts: { succeeded: kind === 'partial' ? 4 : 0, failed: kind === 'partial' ? 1 : 0 },",
+            "      },",
+            "      codex_quota: {",
+            "        available, error,",
+            "        models: [{",
+            "          model: kind === 'unavailable' ? 'hidden-model' : kind + '-model',",
+            "          primary: { remaining_percent: 0 },",
+            "        }],",
+            "      },",
+            "    },",
+            "  };",
+            "}",
+            "const ctx = { os: { openExternal() {} } };",
+            "const rendered = {};",
+            "for (const kind of ['measured', 'partial', 'unavailable']) {",
+            "  rendered[kind] = text(LoadedOrganisation({ ctx, data: summary(kind) })).join(' | ');",
+            "}",
+            "process.stdout.write(JSON.stringify(rendered));",
+        ]
+    )
+    completed = subprocess.run(
+        ["node", "--input-type=module", "--eval", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rendered = json.loads(completed.stdout)
+
+    assert rendered["measured"].count(
+        "Measured: Complete aggregate evidence for this source."
+    ) == 3
+    assert "0 child sessions" in rendered["measured"]
+    assert "0 failed" in rendered["measured"]
+    assert "measured-model | 0% remaining" in rendered["measured"]
+    assert "Quota snapshot (requested by default)" in rendered["measured"]
+
+    assert rendered["partial"].count(
+        "Partial: Some aggregate evidence is shown; this source scan was incomplete."
+    ) == 3
+    assert "2 child sessions" in rendered["partial"]
+    assert "1 failed" in rendered["partial"]
+    assert "partial-model | 0% remaining" in rendered["partial"]
+
+    assert rendered["unavailable"].count(
+        "Unavailable: No measured values are available for this source."
+    ) == 3
+    assert "0 child sessions" not in rendered["unavailable"]
+    assert "0 failed" not in rendered["unavailable"]
+    assert "0% remaining" not in rendered["unavailable"]
+    assert "hidden-model" not in rendered["unavailable"]
+    assert all(
+        "internal detail at private/runtime/state.db" not in value
+        for value in rendered.values()
+    )

@@ -19,6 +19,40 @@ function count(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+const EVIDENCE_COPY = {
+  measured: {
+    label: "Measured",
+    message: "Complete aggregate evidence for this source.",
+  },
+  partial: {
+    label: "Partial",
+    message: "Some aggregate evidence is shown; this source scan was incomplete.",
+  },
+  unavailable: {
+    label: "Unavailable",
+    message: "No measured values are available for this source.",
+  },
+};
+
+function evidenceState(source) {
+  if (!source || source.available !== true) return "unavailable";
+  return source.error ? "partial" : "measured";
+}
+
+function EvidenceStatus({ state }) {
+  const projected = EVIDENCE_COPY[state] ? state : "unavailable";
+  const copy = EVIDENCE_COPY[projected];
+  return jsx("div", {
+    className: "mt-2 rounded border p-2 text-xs",
+    style: {
+      borderColor: "var(--ui-stroke-secondary)",
+      color: "var(--ui-text-secondary)",
+    },
+    "data-evidence-state": projected,
+    children: `${copy.label}: ${copy.message}`,
+  });
+}
+
 function summaryQueryKey(connectionIdentity, profileIdentity) {
   const connection =
     typeof connectionIdentity === "string" ? connectionIdentity.trim() : "";
@@ -68,7 +102,9 @@ function Section({ section }) {
   });
 }
 
-function Metric({ label, value, detail }) {
+function Metric({ label, value, detail, state }) {
+  const unavailable = state === "unavailable";
+  const projectedDetail = unavailable ? "Not measured" : detail;
   return jsxs("div", {
     className: "rounded border p-2",
     style: { borderColor: "var(--ui-stroke-secondary)" },
@@ -78,12 +114,15 @@ function Metric({ label, value, detail }) {
         style: { color: "var(--ui-text-secondary)" },
         children: label,
       }),
-      jsx("strong", { className: "mt-1 block text-lg", children: count(value).toLocaleString() }),
-      detail
+      jsx("strong", {
+        className: "mt-1 block text-lg",
+        children: unavailable ? "Unavailable" : count(value).toLocaleString(),
+      }),
+      projectedDetail
         ? jsx("div", {
             className: "mt-1 text-xs",
             style: { color: "var(--ui-text-secondary)" },
-            children: detail,
+            children: projectedDetail,
           })
         : null,
     ],
@@ -95,10 +134,13 @@ function LoadedOrganisation({ ctx, data }) {
   const lead = pack.organization.lead;
   const sections = pack.organization.sections;
   const links = pack.links;
-  const delegates = data.telemetry.delegates;
-  const standalone = data.telemetry.standalone_runs;
-  const quota = data.telemetry.codex_quota;
-  const models = list(quota && quota.models);
+  const delegates = data.telemetry.delegates || {};
+  const standalone = data.telemetry.standalone_runs || {};
+  const quota = data.telemetry.codex_quota || {};
+  const delegateState = evidenceState(delegates);
+  const standaloneState = evidenceState(standalone);
+  const quotaState = evidenceState(quota);
+  const models = quotaState === "unavailable" ? [] : list(quota.models);
 
   return jsx(ScrollArea, {
     className: "h-full",
@@ -151,16 +193,19 @@ function LoadedOrganisation({ ctx, data }) {
                   label: "Delegate calls",
                   value: delegates.delegate_calls,
                   detail: `${count(delegates.child_sessions)} child sessions`,
+                  state: delegateState,
                 }),
                 jsx(Metric, {
                   label: "Active delegated",
                   value: delegates.active_child_sessions,
                   detail: `${count(delegates.unmapped_child_sessions)} unmapped`,
+                  state: delegateState,
                 }),
                 jsx(Metric, {
                   label: "Standalone succeeded",
                   value: standalone.counts && standalone.counts.succeeded,
                   detail: `${count(standalone.counts && standalone.counts.failed)} failed`,
+                  state: standaloneState,
                 }),
                 jsx(Metric, {
                   label: "Pack assets",
@@ -169,29 +214,84 @@ function LoadedOrganisation({ ctx, data }) {
                 }),
               ],
             }),
-            models.length
-              ? jsx("div", {
-                  className: "mt-3 grid gap-2 sm:grid-cols-2",
-                  children: models.map((model) =>
-                    jsxs(
-                      "div",
-                      {
-                        className: "flex justify-between rounded border p-2",
-                        style: { borderColor: "var(--ui-stroke-secondary)" },
-                        children: [
-                          jsx("span", { children: model.model || "Model" }),
-                          jsx("strong", {
-                            children: `${Math.round(
-                              count(model.primary && model.primary.remaining_percent)
-                            )}% remaining`,
-                          }),
-                        ],
-                      },
-                      model.model
-                    )
-                  ),
-                })
-              : null,
+            jsxs("div", {
+              className: "mt-3 grid gap-2 sm:grid-cols-2",
+              children: [
+                jsxs("div", {
+                  className: "rounded border p-2",
+                  style: { borderColor: "var(--ui-stroke-secondary)" },
+                  children: [
+                    jsx("h3", { className: "text-sm font-medium", children: "Delegation source" }),
+                    jsx(EvidenceStatus, { state: delegateState }),
+                  ],
+                }),
+                jsxs("div", {
+                  className: "rounded border p-2",
+                  style: { borderColor: "var(--ui-stroke-secondary)" },
+                  children: [
+                    jsx("h3", { className: "text-sm font-medium", children: "Standalone source" }),
+                    jsx(EvidenceStatus, { state: standaloneState }),
+                  ],
+                }),
+              ],
+            }),
+            jsxs("div", {
+              className: "mt-3 rounded border p-2",
+              style: { borderColor: "var(--ui-stroke-secondary)" },
+              children: [
+                jsx("h3", {
+                  className: "text-sm font-medium",
+                  children: "Quota snapshot (requested by default)",
+                }),
+                jsx(EvidenceStatus, { state: quotaState }),
+                quotaState === "unavailable"
+                  ? jsx("p", {
+                      className: "mt-2 text-xs",
+                      style: { color: "var(--ui-text-secondary)" },
+                      children: "Quota values are unavailable.",
+                    })
+                  : models.length
+                  ? jsx("div", {
+                      className: "mt-2 grid gap-2 sm:grid-cols-2",
+                      children: models.map((model) => {
+                        const rawRemaining =
+                          model && model.primary && model.primary.remaining_percent;
+                        const parsedRemaining =
+                          rawRemaining === null || rawRemaining === undefined
+                            ? null
+                            : Number(rawRemaining);
+                        const remaining = Number.isFinite(parsedRemaining)
+                          ? parsedRemaining
+                          : null;
+                        return jsxs(
+                          "div",
+                          {
+                            className: "flex justify-between rounded border p-2",
+                            style: { borderColor: "var(--ui-stroke-secondary)" },
+                            children: [
+                              jsx("span", { children: model.model || "Model" }),
+                              jsx("strong", {
+                                children:
+                                  remaining === null
+                                    ? "Not measured"
+                                    : `${Math.round(remaining)}% remaining`,
+                              }),
+                            ],
+                          },
+                          model.model
+                        );
+                      }),
+                    })
+                  : jsx("p", {
+                      className: "mt-2 text-xs",
+                      style: { color: "var(--ui-text-secondary)" },
+                      children:
+                        quotaState === "partial"
+                          ? "No quota models were included in the partial result."
+                          : "Measured: 0 quota models.",
+                    }),
+              ],
+            }),
           ],
         }),
         jsx("div", {

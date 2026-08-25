@@ -21,14 +21,53 @@
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
+  var EVIDENCE_COPY = {
+    measured: {
+      label: "Measured",
+      message: "Complete aggregate evidence for this source.",
+    },
+    partial: {
+      label: "Partial",
+      message: "Some aggregate evidence is shown; this source scan was incomplete.",
+    },
+    unavailable: {
+      label: "Unavailable",
+      message: "No measured values are available for this source.",
+    },
+  };
+
+  function evidenceState(source) {
+    if (!source || source.available !== true) return "unavailable";
+    return source.error ? "partial" : "measured";
+  }
+
+  function EvidenceStatus(props) {
+    var state = EVIDENCE_COPY[props.state] ? props.state : "unavailable";
+    var copy = EVIDENCE_COPY[state];
+    return h(
+      "p",
+      {
+        className: "developer-org-evidence-status",
+        "data-evidence-state": state,
+      },
+      h("strong", null, copy.label + ": " + copy.message)
+    );
+  }
+
   function Metric(props) {
+    var unavailable = props.state === "unavailable";
+    var detail = unavailable ? "Not measured" : props.detail;
     return h(
       "div",
       { className: "developer-org-metric" },
       h("span", { className: "developer-org-label" }, props.label),
-      h("strong", null, number(props.value).toLocaleString()),
-      props.detail
-        ? h("small", { className: "developer-org-muted" }, props.detail)
+      h(
+        "strong",
+        null,
+        unavailable ? "Unavailable" : number(props.value).toLocaleString()
+      ),
+      detail
+        ? h("small", { className: "developer-org-muted" }, detail)
         : null
     );
   }
@@ -77,13 +116,16 @@
   function TelemetryPanel(props) {
     var summary = props.summary;
     var pack = summary.pack;
-    var delegates = summary.telemetry.delegates;
-    var standalone = summary.telemetry.standalone_runs;
-    var quota = summary.telemetry.codex_quota;
+    var delegates = summary.telemetry.delegates || {};
+    var standalone = summary.telemetry.standalone_runs || {};
+    var quota = summary.telemetry.codex_quota || {};
     var labels = roleIndex(pack);
     var roleSessions = delegates.role_sessions || {};
     var roleRuns = standalone.role_runs || {};
-    var models = list(quota && quota.models);
+    var delegateState = evidenceState(delegates);
+    var standaloneState = evidenceState(standalone);
+    var quotaState = evidenceState(quota);
+    var models = quotaState === "unavailable" ? [] : list(quota.models);
 
     return h(
       "section",
@@ -96,16 +138,19 @@
           label: "Delegate calls",
           value: delegates.delegate_calls,
           detail: number(delegates.child_sessions) + " child sessions",
+          state: delegateState,
         }),
         h(Metric, {
           label: "Active delegated sessions",
           value: delegates.active_child_sessions,
           detail: number(delegates.unmapped_child_sessions) + " unmapped",
+          state: delegateState,
         }),
         h(Metric, {
           label: "Successful standalone runs",
           value: standalone.counts && standalone.counts.succeeded,
           detail: number(standalone.counts && standalone.counts.failed) + " failed",
+          state: standaloneState,
         }),
         h(Metric, {
           label: "Pack assets",
@@ -120,7 +165,14 @@
           "div",
           { className: "developer-org-evidence" },
           h("h4", null, "Delegated sessions by role"),
-          Object.keys(roleSessions).length
+          h(EvidenceStatus, { state: delegateState }),
+          delegateState === "unavailable"
+            ? h(
+                "p",
+                { className: "developer-org-muted" },
+                "Delegated role totals are unavailable."
+              )
+            : Object.keys(roleSessions).length
             ? Object.keys(roleSessions)
                 .sort()
                 .map(function (roleId) {
@@ -131,13 +183,26 @@
                     h("strong", null, number(roleSessions[roleId]).toLocaleString())
                   );
                 })
-            : h("p", { className: "developer-org-muted" }, "No aggregate delegation evidence yet.")
+            : h(
+                "p",
+                { className: "developer-org-muted" },
+                delegateState === "partial"
+                  ? "No delegated role rows were included in the partial result."
+                  : "Measured: 0 delegated role sessions."
+              )
         ),
         h(
           "div",
           { className: "developer-org-evidence" },
           h("h4", null, "Standalone runs by role"),
-          Object.keys(roleRuns).length
+          h(EvidenceStatus, { state: standaloneState }),
+          standaloneState === "unavailable"
+            ? h(
+                "p",
+                { className: "developer-org-muted" },
+                "Standalone role totals are unavailable."
+              )
+            : Object.keys(roleRuns).length
             ? Object.keys(roleRuns)
                 .sort()
                 .map(function (roleId) {
@@ -149,25 +214,56 @@
                     h("strong", null, number(value.total).toLocaleString())
                   );
                 })
-            : h("p", { className: "developer-org-muted" }, "No standalone run manifests yet.")
+            : h(
+                "p",
+                { className: "developer-org-muted" },
+                standaloneState === "partial"
+                  ? "No standalone role rows were included in the partial result."
+                  : "Measured: 0 standalone role runs."
+              )
         )
       ),
-      models.length
-        ? h(
-            "div",
-            { className: "developer-org-quota" },
-            h("h4", null, "Optional quota snapshot"),
-            models.map(function (model) {
-              var remaining = model.primary && model.primary.remaining_percent;
+      h(
+        "div",
+        { className: "developer-org-quota" },
+        h("h4", null, "Quota snapshot (requested by default)"),
+        h(EvidenceStatus, { state: quotaState }),
+        quotaState === "unavailable"
+          ? h(
+              "p",
+              { className: "developer-org-muted" },
+              "Quota values are unavailable."
+            )
+          : models.length
+          ? models.map(function (model) {
+              var rawRemaining =
+                model && model.primary && model.primary.remaining_percent;
+              var remaining =
+                rawRemaining === null || rawRemaining === undefined
+                  ? null
+                  : Number(rawRemaining);
+              if (remaining !== null && !Number.isFinite(remaining)) remaining = null;
               return h(
                 "div",
                 { className: "developer-org-row", key: model.model },
                 h("span", null, model.model || "Model"),
-                h("strong", null, Math.round(number(remaining)) + "% remaining")
+                h(
+                  "strong",
+                  null,
+                  remaining === null
+                    ? "Not measured"
+                    : Math.round(remaining) + "% remaining"
+                )
               );
             })
-          )
-        : null
+          : h(
+              "p",
+              { className: "developer-org-muted" },
+              quotaState === "partial"
+                ? "No quota models were included in the partial result."
+                : "Measured: 0 quota models."
+            )
+      )
     );
   }
 

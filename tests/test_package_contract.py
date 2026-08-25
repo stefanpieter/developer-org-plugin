@@ -72,6 +72,58 @@ def test_version_is_consistent_across_manifests_metadata_and_cache_keys():
     assert f'const VERSION = "{VERSION}"' in desktop
 
 
+def test_public_repository_metadata_and_documentation_contract():
+    import tomllib
+
+    project = tomllib.loads(read_required("pyproject.toml"))["project"]
+    readme = read_required("README.md")
+    operations = read_required("docs/operations.md")
+    repository_url = "https://github.com/stefanpieter/developer-org-plugin"
+    required_urls = {
+        "Repository": repository_url,
+        "Issues": f"{repository_url}/issues",
+    }
+    required_headings = {
+        "## Purpose and audience",
+        "## Capabilities",
+        "## Non-goals",
+        "## Quick start",
+        "## Pack configuration",
+        "## Safety and privacy",
+        "## Further documentation",
+    }
+    readme_headings = {line for line in readme.splitlines() if line.startswith("## ")}
+    public_entry_point_errors = {
+        "missing_urls": {
+            name: url
+            for name, url in required_urls.items()
+            if project.get("urls", {}).get(name) != url
+        },
+        "missing_headings": sorted(required_headings - readme_headings),
+    }
+
+    assert public_entry_point_errors == {"missing_urls": {}, "missing_headings": []}
+
+    install_command = (
+        "hermes plugins install stefanpieter/developer-org-plugin "
+        "--ref <full-commit-sha> --no-enable"
+    )
+    upgrade_command = (
+        "hermes plugins install stefanpieter/developer-org-plugin "
+        "--force --ref <new-full-commit-sha> --no-enable"
+    )
+
+    assert readme.count(install_command) == 1
+    assert "docs/operations.md" in readme
+    assert upgrade_command not in readme
+    assert "hermes plugins remove developer-org-plugin" not in readme
+    assert install_command in operations
+    assert upgrade_command in operations
+    assert "hermes plugins remove developer-org-plugin" in operations
+    assert "<owner>/<repository>" not in readme
+    assert "<owner>/<repository>" not in operations
+
+
 def test_manifest_generation_is_accepted_by_current_installer_contract():
     from hermes_cli import plugins_cmd
 

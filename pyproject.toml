@@ -15,6 +15,10 @@ dependencies = [
   "packaging>=23.0,<27.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/stefanpieter/developer-org-plugin"
+Issues = "https://github.com/stefanpieter/developer-org-plugin/issues"
+
 [tool.setuptools]
 py-modules = []
 

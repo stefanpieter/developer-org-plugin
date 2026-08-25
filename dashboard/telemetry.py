@@ -55,20 +55,27 @@ def _json_object(value: Any) -> dict[str, Any]:
     return dict(parsed) if isinstance(parsed, Mapping) else {}
 
 
-def _json_list(value: Any) -> list[Any]:
+def _json_list(value: Any) -> tuple[list[Any], bool]:
+    limit = max(1, int(_MAX_TOOL_CALLS_PER_MESSAGE))
+    if value is None:
+        return [], False
     if isinstance(value, list):
-        return value[:_MAX_TOOL_CALLS_PER_MESSAGE]
+        projected = value[:limit]
+        invalid_item = any(not isinstance(item, Mapping) for item in projected)
+        return projected, len(value) > limit or invalid_item
     if not isinstance(value, str) or len(value) > _MAX_JSON_FIELD_BYTES:
-        return []
+        return [], True
     try:
         parsed = json.loads(value)
-    except (TypeError, ValueError):
-        return []
+    except (TypeError, ValueError, RecursionError):
+        return [], True
     if isinstance(parsed, list):
-        return parsed[:_MAX_TOOL_CALLS_PER_MESSAGE]
+        projected = parsed[:limit]
+        invalid_item = any(not isinstance(item, Mapping) for item in projected)
+        return projected, len(parsed) > limit or invalid_item
     if isinstance(parsed, Mapping):
-        return [parsed]
-    return []
+        return [parsed], False
+    return [], True
 
 
 def _tool_name(call: Any) -> str:
@@ -168,29 +175,42 @@ def collect_delegate_metrics(
     try:
         connection, close = _readonly_session_connection(path)
         connection.row_factory = sqlite3.Row
+        had_partial_data = False
 
         message_sql = (
             "SELECT "
             "CASE WHEN length(CAST(session_id AS BLOB)) <= ? "
             "THEN substr(session_id, 1, ?) ELSE NULL END AS session_id, "
+            "CASE WHEN session_id IS NOT NULL "
+            "AND length(CAST(session_id AS BLOB)) > ? "
+            "THEN 1 ELSE 0 END AS session_id_oversized, "
             "CASE WHEN length(CAST(tool_calls AS BLOB)) <= ? "
             "THEN substr(tool_calls, 1, ?) ELSE NULL END AS tool_calls, "
+            "CASE WHEN tool_calls IS NOT NULL "
+            "AND length(CAST(tool_calls AS BLOB)) > ? "
+            "THEN 1 ELSE 0 END AS tool_calls_oversized, "
             "CASE WHEN typeof(timestamp) IN ('integer', 'real') "
             "THEN timestamp ELSE NULL END AS timestamp FROM ("
             "SELECT session_id, tool_calls, timestamp FROM messages "
             "ORDER BY rowid DESC LIMIT ?"
             ")"
         )
+        message_row_limit = max(1, int(_MAX_DELEGATE_MESSAGE_ROWS))
         parameters = (
             _MAX_IDENTIFIER_BYTES,
             _MAX_IDENTIFIER_BYTES,
+            _MAX_IDENTIFIER_BYTES,
             _MAX_JSON_FIELD_BYTES,
             _MAX_JSON_FIELD_BYTES,
-            max(1, int(_MAX_DELEGATE_MESSAGE_ROWS)),
+            _MAX_JSON_FIELD_BYTES,
+            message_row_limit + 1,
         )
         sessions: set[str] = set()
         delegate_calls = 0
-        for row in connection.execute(message_sql, parameters):
+        for row_index, row in enumerate(connection.execute(message_sql, parameters)):
+            if row_index >= message_row_limit:
+                had_partial_data = True
+                break
             if cutoff is not None:
                 try:
                     if float(row["timestamp"]) < cutoff:
@@ -198,11 +218,19 @@ def collect_delegate_metrics(
                 except (TypeError, ValueError, OverflowError):
                     continue
             found = False
-            for call in _json_list(row["tool_calls"]):
-                if _tool_name(call) == "delegate_task":
+            calls, tool_calls_partial = _json_list(row["tool_calls"])
+            if row["tool_calls_oversized"] or tool_calls_partial:
+                had_partial_data = True
+            for call in calls:
+                tool_name = _tool_name(call)
+                if not tool_name:
+                    had_partial_data = True
+                elif tool_name == "delegate_task":
                     delegate_calls += 1
                     found = True
             if found:
+                if row["session_id_oversized"]:
+                    had_partial_data = True
                 session_id = row["session_id"]
                 if isinstance(session_id, str) and session_id:
                     sessions.add(session_id)
@@ -231,10 +259,11 @@ def collect_delegate_metrics(
             "FROM sessions ORDER BY rowid DESC LIMIT ?"
             ")"
         )
+        child_row_limit = max(1, int(_MAX_DELEGATE_ROWS))
         child_parameters = (
             _MAX_JSON_FIELD_BYTES,
             _MAX_JSON_FIELD_BYTES,
-            max(1, int(_MAX_DELEGATE_ROWS)),
+            child_row_limit + 1,
         )
         role_sessions: dict[str, int] = {}
         token_fields = {
@@ -246,7 +275,10 @@ def collect_delegate_metrics(
         }
         child_sessions = 0
         active_child_sessions = 0
-        for row in connection.execute(child_sql, child_parameters):
+        for row_index, row in enumerate(connection.execute(child_sql, child_parameters)):
+            if row_index >= child_row_limit:
+                had_partial_data = True
+                break
             if not row["is_child"]:
                 continue
             if cutoff is not None:
@@ -292,6 +324,7 @@ def collect_delegate_metrics(
                 "child_sessions": child_sessions,
                 "active_child_sessions": active_child_sessions,
                 "role_sessions": dict(sorted(role_sessions.items())),
+                "error": "session_db_partial" if had_partial_data else None,
             }
         )
         return result
@@ -435,13 +468,14 @@ def read_standalone_run_summary(
 
     records: list[dict[str, Any]] = []
     had_invalid_manifest = False
+    scan_truncated = False
     root_descriptor: int | None = None
     try:
         root, root_descriptor = _open_directory_snapshot(root)
         with os.scandir(root_descriptor) as entries:
             for scanned, entry in enumerate(entries, start=1):
                 if scanned > max(1, int(_MAX_STANDALONE_MANIFESTS)):
-                    had_invalid_manifest = True
+                    scan_truncated = True
                     break
                 if entry.is_symlink():
                     had_invalid_manifest = True
@@ -527,10 +561,14 @@ def read_standalone_run_summary(
 
     result.update(
         {
-            "available": bool(records),
+            "available": bool(records) or not had_invalid_manifest,
             "role_runs": dict(sorted(role_runs.items())),
             "recent": recent,
-            "error": "invalid_run_manifest" if had_invalid_manifest else None,
+            "error": (
+                "role_runs_truncated"
+                if scan_truncated
+                else "invalid_run_manifest" if had_invalid_manifest else None
+            ),
         }
     )
     return result
@@ -937,9 +975,14 @@ def read_codex_quota_snapshot(
             item["model"],
         )
     )
-    models = models[:_MAX_QUOTA_MODELS]
+    model_limit = max(1, int(_MAX_QUOTA_MODELS))
+    if len(models) > model_limit:
+        budget_limited = True
+    models = models[:model_limit]
     result["models"] = models
-    result["available"] = bool(models)
+    result["available"] = bool(models) or not (
+        discovery_truncated or had_invalid or budget_limited
+    )
     if discovery_truncated:
         result["error"] = "codex_discovery_truncated"
     elif had_invalid or budget_limited:

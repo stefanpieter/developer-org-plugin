@@ -158,6 +158,122 @@ def test_delegate_metrics_are_aggregate_mapped_and_read_only(tmp_path: Path):
         assert connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 1
 
 
+def test_delegate_message_row_cap_marks_retained_counts_partial(tmp_path: Path):
+    telemetry = load_telemetry()
+    database = tmp_path / "state.db"
+    make_session_db(database)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "INSERT INTO messages (session_id, role, content, tool_calls, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (
+                "second-parent",
+                "assistant",
+                None,
+                json.dumps([{"function": {"name": "delegate_task"}}]),
+                111.0,
+            ),
+        )
+    setattr(telemetry, "_MAX_DELEGATE_MESSAGE_ROWS", 1)
+
+    result = telemetry.collect_delegate_metrics(
+        db_path=database,
+        role_mappings={"Builder": "application-developer"},
+        days=None,
+    )
+
+    assert result["available"] is True
+    assert result["delegate_calls"] == 1
+    assert result["sessions_with_delegate_calls"] == 1
+    assert result["error"] == "session_db_partial"
+
+
+def test_delegate_child_row_cap_marks_retained_counts_partial(tmp_path: Path):
+    telemetry = load_telemetry()
+    database = tmp_path / "state.db"
+    make_session_db(database)
+    setattr(telemetry, "_MAX_DELEGATE_ROWS", 1)
+
+    result = telemetry.collect_delegate_metrics(
+        db_path=database,
+        role_mappings={"Builder": "application-developer"},
+        days=None,
+    )
+
+    assert result["available"] is True
+    assert result["child_sessions"] == 1
+    assert result["token_totals"]["total"] == 13
+    assert result["error"] == "session_db_partial"
+
+
+@pytest.mark.parametrize(
+    ("tool_calls_case", "expected_delegate_calls"),
+    [
+        ("truncated", 2),
+        ("invalid", 0),
+        ("invalid-shape", 0),
+        ("oversized", 0),
+    ],
+)
+def test_delegate_tool_call_omissions_mark_retained_counts_partial(
+    tmp_path: Path,
+    tool_calls_case: str,
+    expected_delegate_calls: int,
+):
+    telemetry = load_telemetry()
+    database = tmp_path / "state.db"
+    make_session_db(database)
+    delegate_call = {"function": {"name": "delegate_task"}}
+    if tool_calls_case == "truncated":
+        setattr(telemetry, "_MAX_TOOL_CALLS_PER_MESSAGE", 2)
+        tool_calls = json.dumps([delegate_call, delegate_call, delegate_call])
+    elif tool_calls_case == "invalid":
+        tool_calls = "{not-json"
+    elif tool_calls_case == "invalid-shape":
+        tool_calls = json.dumps({"unexpected": "shape"})
+    else:
+        tool_calls = "[]" + (" " * telemetry._MAX_JSON_FIELD_BYTES)
+    connection = sqlite3.connect(database)
+    connection.execute("UPDATE messages SET tool_calls = ?", (tool_calls,))
+    connection.commit()
+    connection.close()
+
+    result = telemetry.collect_delegate_metrics(
+        db_path=database,
+        role_mappings={"Builder": "application-developer"},
+        days=None,
+    )
+
+    assert result["available"] is True
+    assert result["delegate_calls"] == expected_delegate_calls
+    assert result["error"] == "session_db_partial"
+
+
+def test_delegate_oversized_session_id_marks_unique_session_count_partial(
+    tmp_path: Path,
+):
+    telemetry = load_telemetry()
+    database = tmp_path / "state.db"
+    make_session_db(database)
+    connection = sqlite3.connect(database)
+    connection.execute(
+        "UPDATE messages SET session_id = ?",
+        ("s" * (telemetry._MAX_IDENTIFIER_BYTES + 1),),
+    )
+    connection.commit()
+    connection.close()
+
+    result = telemetry.collect_delegate_metrics(
+        db_path=database,
+        role_mappings={"Builder": "application-developer"},
+        days=None,
+    )
+
+    assert result["available"] is True
+    assert result["delegate_calls"] == 1
+    assert result["sessions_with_delegate_calls"] == 0
+    assert result["error"] == "session_db_partial"
+
+
 def test_standalone_run_summary_maps_roles_without_exposing_manifest_paths(tmp_path: Path):
     telemetry = load_telemetry()
     runs_root = tmp_path / "runs"
@@ -256,6 +372,57 @@ def test_standalone_run_summary_maps_roles_without_exposing_manifest_paths(tmp_p
         assert private_value not in encoded
 
 
+def test_standalone_empty_directory_is_available_measured_zero(tmp_path: Path):
+    telemetry = load_telemetry()
+    runs_root = tmp_path / "runs"
+    runs_root.mkdir()
+
+    result = telemetry.read_standalone_run_summary(
+        runs_root=runs_root.resolve(),
+        role_mappings={},
+    )
+
+    assert result == {
+        "available": True,
+        "source": "standalone_runs",
+        "counts": {
+            "starting": 0,
+            "running": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "other": 0,
+            "active": 0,
+            "stale": 0,
+        },
+        "role_runs": {},
+        "recent": [],
+        "error": None,
+    }
+
+
+def test_standalone_manifest_scan_cap_marks_retained_counts_truncated(tmp_path: Path):
+    telemetry = load_telemetry()
+    runs_root = tmp_path / "runs"
+    for index in range(3):
+        run_dir = runs_root / f"run-{index}"
+        run_dir.mkdir(parents=True)
+        (run_dir / "manifest.json").write_text(
+            json.dumps({"status": "succeeded", "role": "Reviewer"}),
+            encoding="utf-8",
+        )
+    setattr(telemetry, "_MAX_STANDALONE_MANIFESTS", 2)
+
+    result = telemetry.read_standalone_run_summary(
+        runs_root=runs_root,
+        role_mappings={"Reviewer": "quality-reviewer"},
+    )
+
+    assert result["available"] is True
+    assert result["counts"]["succeeded"] == 2
+    assert result["role_runs"]["quality-reviewer"]["total"] == 2
+    assert result["error"] == "role_runs_truncated"
+
+
 def test_codex_quota_snapshot_returns_only_rate_limit_aggregates(tmp_path: Path):
     telemetry = load_telemetry()
     session_dir = tmp_path / "sessions" / "2027" / "01" / "15"
@@ -330,6 +497,50 @@ def test_codex_quota_snapshot_returns_only_rate_limit_aggregates(tmp_path: Path)
     assert "private request body" not in encoded
     assert "sample.jsonl" not in encoded
     assert str(tmp_path) not in encoded
+
+
+def test_codex_empty_sessions_directory_is_available_measured_zero(tmp_path: Path):
+    telemetry = load_telemetry()
+    codex_home = tmp_path / "codex"
+    (codex_home / "sessions").mkdir(parents=True)
+
+    result = telemetry.read_codex_quota_snapshot(codex_home=codex_home.resolve())
+
+    assert result == {
+        "available": True,
+        "source": "codex_quota",
+        "models": [],
+        "error": None,
+    }
+
+
+def test_codex_public_model_cap_marks_retained_snapshot_partial(tmp_path: Path):
+    telemetry = load_telemetry()
+    session_dir = tmp_path / "sessions"
+    session_dir.mkdir()
+    setattr(telemetry, "_MAX_QUOTA_MODELS", 2)
+    records = [
+        {
+            "type": "token_count",
+            "payload": {
+                "rate_limits": {
+                    "model": f"model-{index}",
+                    "primary": {"used_percent": 1},
+                }
+            },
+        }
+        for index in range(3)
+    ]
+    (session_dir / "quota.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in records),
+        encoding="utf-8",
+    )
+
+    result = telemetry.read_codex_quota_snapshot(codex_home=tmp_path)
+
+    assert result["available"] is True
+    assert [model["model"] for model in result["models"]] == ["model-0", "model-1"]
+    assert result["error"] == "codex_snapshot_partial"
 
 
 def test_codex_quota_omits_malformed_nested_values_and_bounds_models(tmp_path: Path):

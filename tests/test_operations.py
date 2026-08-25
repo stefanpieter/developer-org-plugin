@@ -58,6 +58,91 @@ def test_package_verifier_is_local_json_and_does_not_mutate_hermes_home(tmp_path
     assert str(hermes_home) not in completed.stdout
 
 
+def test_package_verifier_ignores_repository_local_virtual_environment(
+    tmp_path: Path,
+):
+    generated_package = (
+        tmp_path / ".venv" / "lib" / "python3.11" / "site-packages" / "generated.py"
+    )
+    generated_package.parent.mkdir(parents=True)
+    generated_package.write_text(
+        'machine_path = "/' + 'Users/private/generated-environment"\n',
+        encoding="utf-8",
+    )
+
+    completed = subprocess.run(
+        [sys.executable, str(VERIFIER), "--root", str(tmp_path), "--json"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    report = json.loads(completed.stdout)
+    assert report["checks"]["source_hygiene"] == "passed"
+
+
+def test_package_verifier_reports_sanitised_selected_pack_success(tmp_path: Path):
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(VERIFIER),
+            "--root",
+            str(REPO_ROOT),
+            "--pack-path",
+            str(REPO_ROOT / "demo-pack"),
+            "--json",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    report = json.loads(completed.stdout)
+    assert report["selected_pack"] == {
+        "status": "passed",
+        "schema_version": "1.0.0",
+        "id": "demo-engineering",
+        "label": "Demo Engineering",
+        "counts": {"sections": 1, "roles": 3},
+    }
+    assert str(REPO_ROOT) not in completed.stdout
+
+
+def test_package_verifier_reports_public_selected_pack_failure_without_path(
+    tmp_path: Path,
+):
+    missing_pack = tmp_path / "private-pack-path-sentinel"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(VERIFIER),
+            "--root",
+            str(REPO_ROOT),
+            "--pack-path",
+            str(missing_pack),
+            "--json",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 1
+    report = json.loads(completed.stdout)
+    assert report["ok"] is False
+    assert report["selected_pack"] == {
+        "status": "failed",
+        "code": "pack_not_found",
+        "message": "Organisation pack is unavailable.",
+    }
+    assert completed.stderr == ""
+    assert str(missing_pack) not in completed.stdout
+
+
 def test_operations_explains_backend_restart_boundary():
     operations = (REPO_ROOT / "docs" / "operations.md").read_text(
         encoding="utf-8"
@@ -67,3 +152,68 @@ def test_operations_explains_backend_restart_boundary():
     assert operations.count("restart the hermes gateway/dashboard") >= 2
     assert "backend api routes" in operations
     assert "desktop contribution remains a separate opt-in choice" in operations
+
+
+def test_operations_gives_ordered_validate_configure_enable_confirm_restart_flow():
+    operations = (REPO_ROOT / "docs" / "operations.md").read_text(
+        encoding="utf-8"
+    )
+    ordered_steps = (
+        "python3 scripts/verify_package.py --pack-path "
+        "/absolute/path/to/organisation-pack --json",
+        "plugins.entries.developer-org-plugin.settings.pack_path",
+        "hermes plugins enable developer-org-plugin --no-allow-tool-override",
+        "hermes plugins list --enabled --json",
+        "restart the Hermes gateway/dashboard",
+    )
+
+    positions = [operations.index(step) for step in ordered_steps]
+    assert positions == sorted(positions)
+    for success_field in (
+        '"status": "passed"',
+        '"schema_version": "1.0.0"',
+        '"id": "demo-engineering"',
+        '"label": "Demo Engineering"',
+        '"counts": {"roles": 3, "sections": 1}',
+    ):
+        assert success_field in operations
+
+
+def test_operations_names_the_separate_desktop_opt_in_path():
+    operations = (REPO_ROOT / "docs" / "operations.md").read_text(
+        encoding="utf-8"
+    )
+
+    backend_restart = operations.index("Restart the Hermes gateway/dashboard")
+    desktop_path = operations.index("Hermes Desktop Settings → Plugins")
+    desktop_name = operations.index("`Developer Organisation`", desktop_path)
+    assert backend_restart < desktop_path < desktop_name
+
+
+def test_operations_maps_every_public_pack_error_to_an_action():
+    operations = (REPO_ROOT / "docs" / "operations.md").read_text(
+        encoding="utf-8"
+    )
+    troubleshooting = operations.split("## Troubleshooting safely", 1)[1]
+    error_codes = (
+        "pack_path_not_configured",
+        "unsafe_pack_path",
+        "pack_not_found",
+        "unsafe_pack_file",
+        "invalid_pack_file",
+        "invalid_pack_metadata",
+        "unsupported_schema_version",
+        "incompatible_plugin_version",
+        "invalid_org_chart",
+        "invalid_role_mappings",
+        "invalid_theme",
+        "invalid_links",
+    )
+
+    for code in error_codes:
+        matching_rows = [
+            line for line in troubleshooting.splitlines() if f"`{code}`" in line
+        ]
+        assert len(matching_rows) == 1, code
+        cells = matching_rows[0].split("|")
+        assert len(cells) >= 4 and len(cells[2].strip()) >= 20, code

@@ -85,6 +85,28 @@ def _demo_pack(root: Path) -> None:
         raise ValueError("demo_pack_round_trip_failed")
 
 
+def _selected_pack(root: Path, pack_path: Path) -> dict[str, Any]:
+    loader = _load_module(
+        root / "dashboard" / "pack_loader.py",
+        "developer_org_plugin_verify_selected_pack_loader",
+    )
+    try:
+        pack = loader.load_organization_pack(pack_path)
+    except loader.PackValidationError as exc:
+        return {
+            "status": "failed",
+            "code": exc.code,
+            "message": str(exc),
+        }
+    return {
+        "status": "passed",
+        "schema_version": pack["schema_version"],
+        "id": pack["id"],
+        "label": pack["label"],
+        "counts": pack["counts"],
+    }
+
+
 def _source_hygiene(root: Path) -> None:
     forbidden = tuple(
         value.casefold()
@@ -112,7 +134,7 @@ def _source_hygiene(root: Path) -> None:
         ".yaml",
         ".yml",
     }
-    ignored_parts = {".git", ".pytest_cache", "__pycache__"}
+    ignored_parts = {".git", ".pytest_cache", ".venv", "__pycache__"}
     for path in root.rglob("*"):
         if (
             not path.is_file()
@@ -178,6 +200,7 @@ def verify(root: Path) -> tuple[bool, dict[str, str]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--pack-path", type=Path)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     root = args.root.expanduser().resolve()
@@ -188,13 +211,17 @@ def main(argv: list[str] | None = None) -> int:
         "version": VERSION,
         "checks": checks,
     }
+    if args.pack_path is not None:
+        report["selected_pack"] = _selected_pack(root, args.pack_path)
+        if report["selected_pack"]["status"] != "passed":
+            report["ok"] = False
     if args.json:
         print(json.dumps(report, sort_keys=True))
     else:
         print(f"{PLUGIN_ID} {VERSION}: {'passed' if ok else 'failed'}")
         for name, status in checks.items():
             print(f"  {name}: {status}")
-    return 0 if ok else 1
+    return 0 if report["ok"] else 1
 
 
 if __name__ == "__main__":

@@ -72,6 +72,103 @@ def test_version_is_consistent_across_manifests_metadata_and_cache_keys():
     assert f'const VERSION = "{VERSION}"' in desktop
 
 
+def test_test_extra_declares_bounded_suite_dependencies():
+    import tomllib
+
+    project = tomllib.loads(read_required("pyproject.toml"))["project"]
+
+    assert project["optional-dependencies"]["test"] == [
+        "fastapi>=0.133.1,<0.134",
+        "httpx>=0.28.1,<0.29",
+        "httpx2>=2.7,<2.8",
+        "pytest>=8,<9",
+        "starlette>=1.3.1,<1.4",
+    ]
+
+
+def test_public_verification_bootstraps_an_isolated_test_environment():
+    commands = (
+        "python3 -m venv .venv",
+        ". .venv/bin/activate",
+        "python3 -m pip install -e '.[test]'",
+        "python3 scripts/verify_package.py --json",
+        "python3 -m pytest -q",
+    )
+
+    for relative in ("README.md", "docs/operations.md"):
+        document = read_required(relative)
+        positions = [document.index(command) for command in commands]
+        assert positions == sorted(positions), relative
+
+
+def test_readme_discloses_supported_platform_boundary():
+    readme = " ".join(read_required("README.md").split())
+
+    assert "macOS and Linux" in readme
+    assert "POSIX filesystem" in readme
+    assert "no-follow and directory-descriptor support" in readme
+    assert "Windows is unsupported in 0.1.0" in readme
+
+
+def test_readme_pack_example_changes_settings_only():
+    pack_section = read_required("README.md").split("## Pack configuration", 1)[1]
+    snippet = pack_section.split("```yaml", 1)[1].split("```", 1)[0]
+
+    assert yaml.safe_load(snippet) == {
+        "plugins": {
+            "entries": {
+                "developer-org-plugin": {
+                    "settings": {"pack_path": "/path/to/organisation-pack"}
+                }
+            }
+        }
+    }
+
+
+def test_public_privacy_docs_disclose_sources_and_response_categories():
+    required_disclosures = (
+        "Hermes `state.db`",
+        "standalone role-run manifests",
+        "Codex session JSONL files",
+        "delegation counts, mapped-role session and token totals",
+        "standalone run counts plus bounded per-run statuses and timestamps",
+        "quota model, plan type, observation time and rate-limit windows",
+    )
+
+    for relative in ("README.md", "SECURITY.md"):
+        document = " ".join(read_required(relative).split())
+        for disclosure in required_disclosures:
+            assert disclosure in document, f"{relative}: {disclosure}"
+
+
+def test_public_privacy_docs_disclose_parsing_boundary_and_quota_default():
+    required_disclosures = (
+        "Records are parsed locally",
+        "prompts, message bodies and transcripts are not returned",
+        "Quota scanning is on by default for bundled dashboard and Desktop summary requests",
+        "Direct API callers can set `include_quota=false`",
+    )
+
+    for relative in ("README.md", "SECURITY.md"):
+        document = " ".join(read_required(relative).split())
+        for disclosure in required_disclosures:
+            assert disclosure in document, f"{relative}: {disclosure}"
+
+
+def test_security_names_conditional_private_vulnerability_route():
+    security = " ".join(read_required("SECURITY.md").split())
+
+    assert (
+        "https://github.com/stefanpieter/developer-org-plugin/security/advisories/new"
+        in security
+    )
+    assert (
+        "must enable GitHub private vulnerability reporting before PR handoff"
+        in security
+    )
+    assert "This route is not live before repository creation" in security
+
+
 def test_public_repository_metadata_and_documentation_contract():
     import tomllib
 
@@ -124,16 +221,16 @@ def test_public_repository_metadata_and_documentation_contract():
     assert "<owner>/<repository>" not in operations
 
 
-def test_manifest_generation_is_accepted_by_current_installer_contract():
-    from hermes_cli import plugins_cmd
-
-    manifest = yaml.safe_load(read_required("plugin.yaml"))
-    installer_ceiling = plugins_cmd._SUPPORTED_MANIFEST_VERSION
-
-    assert manifest["manifest_version"] <= installer_ceiling, (
-        f"candidate manifest_version={manifest['manifest_version']} exceeds "
-        f"current CLI ceiling={installer_ceiling}"
+def test_manifest_is_accepted_by_installed_hermes_plugin_doctor():
+    checked = subprocess.run(
+        ["hermes", "plugins", "doctor", ".", "--ci"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
     )
+
+    assert checked.returncode == 0, checked.stdout + checked.stderr
 
 
 def test_dashboard_registers_with_host_sdk_and_plain_javascript():
@@ -194,10 +291,15 @@ def test_distributable_source_has_no_customer_or_private_runtime_literals():
         )
     )
     suffixes = {".css", ".js", ".json", ".md", ".py", ".svg", ".toml", ".txt", ".yaml", ".yml"}
+    ignored_parts = {".git", ".venv"}
     violations: list[str] = []
 
     for path in sorted(REPO_ROOT.rglob("*")):
-        if not path.is_file() or ".git" in path.parts or path.suffix.lower() not in suffixes:
+        if (
+            not path.is_file()
+            or ignored_parts.intersection(path.parts)
+            or path.suffix.lower() not in suffixes
+        ):
             continue
         text = path.read_text(encoding="utf-8", errors="replace").casefold()
         hits = [term for term in forbidden if term in text]

@@ -21,8 +21,8 @@ shows the format without representing a real organisation.
 ## Capabilities
 
 - Shows the configured lead, sections, roles, links and approved pack assets.
-- Shows aggregate local telemetry such as delegation counts, standalone-run
-  status and available quota snapshots; it does not return message content.
+- Shows bounded local execution telemetry from the stores and response categories
+  disclosed under [Safety and privacy](#safety-and-privacy).
 - Provides an authenticated, read-only dashboard API and web view.
 - Provides a separate, opt-in Desktop page and sidebar entry that uses the
   dashboard backend.
@@ -41,10 +41,16 @@ shows the format without representing a real organisation.
 
 You need a source checkout, Python 3.10 or newer, and a Hermes installation with
 plugin support. Node.js is also needed for the JavaScript syntax checks.
+Version 0.1.0 supports macOS and Linux on a POSIX filesystem with no-follow and
+directory-descriptor support. Windows is unsupported in 0.1.0.
 
-From a reviewed source checkout, run the read-only package checks first:
+From a reviewed source checkout, create an isolated test environment, install
+the declared dependencies, and run the read-only package checks first:
 
 ```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -e '.[test]'
 python3 scripts/verify_package.py --json
 python3 -m pytest -q
 hermes plugins doctor . --ci
@@ -68,8 +74,6 @@ Set `pack_path` to an absolute, non-secret directory outside the plugin source:
 
 ```yaml
 plugins:
-  enabled:
-    - developer-org-plugin
   entries:
     developer-org-plugin:
       settings:
@@ -99,8 +103,17 @@ schema field from prose.
 - The plugin is disabled by default. Backend and Desktop enablement are separate
   choices.
 - Its API is read-only and inherits authentication from the Hermes dashboard.
-- Telemetry responses contain aggregate counters and statuses, not prompts,
-  message bodies or transcripts.
+- Telemetry readers inspect Hermes `state.db`, standalone role-run manifests and
+  Codex session JSONL files.
+- Authenticated responses can include delegation counts, mapped-role session and
+  token totals; standalone run counts plus bounded per-run statuses and
+  timestamps; and quota model, plan type, observation time and rate-limit
+  windows. Per-run statuses and timestamps are not aggregate counters.
+- Records are parsed locally to select those categories, but prompts, message
+  bodies and transcripts are not returned.
+- Quota scanning is on by default for bundled dashboard and Desktop summary
+  requests. Direct API callers can set `include_quota=false` on `/summary` to
+  skip Codex JSONL quota scanning.
 - Pack files and settings must not contain secrets. Review configured links and
   assets as organisation-controlled content.
 - Pack loading fails closed for incompatible or unsafe references, and public

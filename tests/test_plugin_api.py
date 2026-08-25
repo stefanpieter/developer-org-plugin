@@ -3,10 +3,13 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import re
 import shutil
 import sqlite3
 import sys
+from contextvars import ContextVar, Token
 from pathlib import Path
+from types import ModuleType
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
@@ -381,8 +384,66 @@ def test_shared_remote_profile_scopes_every_profile_owned_api_operation(
     worker_codex.mkdir()
     (worker_codex / "scope.txt").write_text("WORKER_ONLY", encoding="utf-8")
 
+    active_home = ContextVar("test_active_hermes_home", default=str(default_home))
+
+    def get_hermes_home() -> Path:
+        return Path(active_home.get())
+
+    def set_hermes_home_override(path: str) -> Token:
+        return active_home.set(path)
+
+    def reset_hermes_home_override(token: Token) -> None:
+        active_home.reset(token)
+
+    def load_config_readonly() -> dict[str, object]:
+        config_path = get_hermes_home() / "config.yaml"
+        return yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+
+    def normalize_profile_name(name: str) -> str:
+        canonical = str(name).strip().lower()
+        if not canonical:
+            raise ValueError("profile name cannot be empty")
+        return canonical
+
+    def validate_profile_name(name: str) -> None:
+        if name != "default" and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name) is None:
+            raise ValueError("invalid profile name")
+
+    def get_profile_dir(name: str) -> Path:
+        canonical = normalize_profile_name(name)
+        if canonical == "default":
+            return default_home
+        return default_home / "profiles" / canonical
+
+    def profile_exists(name: str) -> bool:
+        canonical = normalize_profile_name(name)
+        return canonical == "default" or get_profile_dir(canonical).is_dir()
+
+    fake_constants = ModuleType("hermes_constants")
+    vars(fake_constants).update(
+        get_hermes_home=get_hermes_home,
+        set_hermes_home_override=set_hermes_home_override,
+        reset_hermes_home_override=reset_hermes_home_override,
+    )
+    fake_profiles = ModuleType("hermes_cli.profiles")
+    vars(fake_profiles).update(
+        normalize_profile_name=normalize_profile_name,
+        validate_profile_name=validate_profile_name,
+        get_profile_dir=get_profile_dir,
+        profile_exists=profile_exists,
+    )
+    fake_config = ModuleType("hermes_cli.config")
+    vars(fake_config).update(load_config_readonly=load_config_readonly)
+    fake_hermes_cli = ModuleType("hermes_cli")
+    fake_hermes_cli.__path__ = []
+    vars(fake_hermes_cli).update(config=fake_config, profiles=fake_profiles)
+
     monkeypatch.setenv("HOME", str(os_home))
     monkeypatch.setenv("HERMES_HOME", str(default_home))
+    monkeypatch.setitem(sys.modules, "hermes_constants", fake_constants)
+    monkeypatch.setitem(sys.modules, "hermes_cli", fake_hermes_cli)
+    monkeypatch.setitem(sys.modules, "hermes_cli.config", fake_config)
+    monkeypatch.setitem(sys.modules, "hermes_cli.profiles", fake_profiles)
     api = load_plugin_api()
 
     def delegate_fixture(*, db_path, **_kwargs):

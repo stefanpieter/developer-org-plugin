@@ -130,10 +130,10 @@ def test_demo_pack_summary_api_round_trip_is_read_only_and_sanitised(tmp_path: P
 
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["version"] == "0.1.0"
+    assert payload["version"] == "0.1.1"
     assert payload["pack"]["id"] == "demo-engineering"
     assert payload["pack"]["label"] == "Demo Engineering"
-    assert payload["pack"]["counts"] == {"sections": 1, "roles": 3}
+    assert payload["pack"]["counts"] == {"sections": 3, "roles": 7}
     assert payload["telemetry"]["delegates"]["role_sessions"] == {
         "application-developer": 1
     }

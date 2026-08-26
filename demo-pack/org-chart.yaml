@@ -1,17 +1,295 @@
+overview:
+  title: Hermes agent org chart
+  description: A neutral example of a lead-directed delivery organisation with explicit verification gates.
+  badges:
+    - Lead-directed
+    - Pack-backed
+    - Verification gated
+workflow_steps:
+  - Classify the request and choose the delivery lane
+  - Draft a scoped plan with acceptance criteria
+  - Approve the plan before implementation
+  - Write a focused failing test
+  - Implement the smallest passing change
+  - Run technical validation
+  - Verify the workflow and collect evidence
+  - Close with an explicit status and remaining risks
+verification_levels:
+  - id: V1
+    label: Logical verification
+    detail: Confirm implementation behavior with focused automated checks.
+  - id: V2
+    label: Workflow verification
+    detail: Exercise the intended user or operator flow end to end.
+  - id: V3
+    label: Platform and environment
+    detail: Verify the required runtime, platform, or integration boundary.
+  - id: V4
+    label: Physical device
+    detail: Confirm behavior on the required real target hardware.
 lead:
   id: delivery-lead
   label: Delivery Lead
   title: Engineering lead
   summary: Coordinates priorities and reviews delivery evidence.
+  position: Executive coordination
+  model: Host-selected model policy
+  mission: Own the delivery flow from request classification through verified evidence.
+  reports_to: Operator
+  activation: Always active
+  responsibilities:
+    - Route work to the appropriate delivery lane
+    - Keep implementation within approved scope
+    - Confirm that validation and evidence are complete
+  tool_focus:
+    - Planning
+    - Delegation
+    - Verification gating
+  invoke_for:
+    - Workflow orchestration
+    - Delivery decisions
+    - Final status review
+  runtime_policy:
+    default_execution_mode: persistent_role_instance
+    worktree_strategy: shared
+    allowed_execution_modes:
+      - persistent_role_instance
+      - delegated_subagent
+    side_effects_allowed: true
 sections:
-  - id: product-engineering
-    label: Product Engineering
+  - id: planning
+    label: Planning and intake
+    description: Roles that classify requests and turn them into approval-ready plans.
+    lane: Planning
+    roles:
+      - id: intake-coordinator
+        label: Intake Coordinator
+        title: Request classification
+        summary: Identifies scope, impacted surfaces, and required verification.
+        position: Operations intake
+        model: Host-selected model policy
+        mission: Route each request before implementation begins.
+        reports_to: Delivery Lead
+        activation: At the start of new work
+        responsibilities:
+          - Classify the request and its risk
+          - Identify impacted surfaces
+          - Select an initial verification level
+        tool_focus:
+          - Repository context
+          - Requirements
+          - Risk routing
+        invoke_for:
+          - New requests
+          - Ambiguous scope
+        runtime_policy:
+          default_execution_mode: persistent_role_instance
+          worktree_strategy: shared
+      - id: delivery-planner
+        label: Delivery Planner
+        title: Planning
+        summary: Produces scoped plans with acceptance and validation gates.
+        position: Planning lead
+        model: Host-selected model policy
+        mission: Convert routed work into a plan that can be approved and executed.
+        reports_to: Delivery Lead
+        activation: Before implementation
+        responsibilities:
+          - Define acceptance criteria
+          - Sequence implementation slices
+          - Record validation and evidence obligations
+        tool_focus:
+          - Plans
+          - Acceptance criteria
+          - Validation gates
+        invoke_for:
+          - Plan drafting
+          - Scope refinement
+        runtime_policy:
+          default_execution_mode: persistent_role_instance
+          worktree_strategy: shared
+  - id: delivery
+    label: Delivery and quality
+    description: Roles that implement approved work and verify the resulting behavior.
+    lane: Core execution
     roles:
       - id: application-developer
         label: Application Developer
         title: Implementation
         summary: Builds scoped and reviewed product changes.
+        position: Implementation specialist
+        model: Pack-selected model policy
+        mission: Build the approved change using focused tests and repository conventions.
+        reports_to: Delivery Lead
+        activation: After plan approval
+        responsibilities:
+          - Write a focused failing test
+          - Implement the smallest passing change
+          - Keep edits within approved scope
+        tool_focus:
+          - Code
+          - Tests
+          - Local validation
+        invoke_for:
+          - Feature work
+          - Bug fixes
+          - Scoped refactoring
+        runtime_policy:
+          default_execution_mode: standalone_fresh_session
+          worktree_strategy: isolated_required
+          allowed_execution_modes:
+            - standalone_fresh_session
+          side_effects_allowed: true
       - id: quality-reviewer
         label: Quality Reviewer
         title: Verification
         summary: Verifies behaviour and records reusable evidence.
+        position: Technical quality gate
+        model: Pack-selected model policy
+        mission: Prove that the candidate satisfies its technical obligations.
+        reports_to: Delivery Lead
+        activation: After implementation changes
+        responsibilities:
+          - Run focused and complete validation
+          - Review compatibility and regression risk
+          - Report failed or omitted checks truthfully
+        tool_focus:
+          - Automated tests
+          - Syntax checks
+          - Package verification
+        invoke_for:
+          - Regression validation
+          - Candidate review
+        runtime_policy:
+          default_execution_mode: standalone_fresh_session
+          worktree_strategy: read_only_preferred
+          allowed_execution_modes:
+            - standalone_fresh_session
+          side_effects_allowed: false
+  - id: specialists
+    label: Specialist review
+    description: Optional reviewers for user experience, evidence, and release-sensitive work.
+    lane: On-demand review
+    roles:
+      - id: experience-reviewer
+        label: Experience Reviewer
+        title: UX and evidence
+        summary: Reviews user-facing states, accessibility, and evidence quality.
+        position: Experience quality gate
+        model: Host-selected model policy
+        mission: Confirm that visible behavior is usable, accessible, and evidenced.
+        reports_to: Delivery Lead
+        activation: For user-facing changes
+        responsibilities:
+          - Review responsive states
+          - Check accessibility semantics
+          - Audit manual evidence requirements
+        tool_focus:
+          - User experience
+          - Accessibility
+          - Evidence
+        invoke_for:
+          - UI changes
+          - Manual verification
+        runtime_policy:
+          default_execution_mode: standalone_fresh_session
+          worktree_strategy: read_only_preferred
+          side_effects_allowed: false
+      - id: release-coordinator
+        label: Release Coordinator
+        title: Release readiness
+        summary: Reviews packaging, rollout boundaries, and reversible handoff steps.
+        position: Delivery operations
+        model: Host-selected model policy
+        mission: Keep release-sensitive artifacts and handoffs accurate and reversible.
+        reports_to: Delivery Lead
+        activation: For package or release work
+        responsibilities:
+          - Review package identity and documentation
+          - Confirm rollout boundaries
+          - Record rollback and remaining risks
+        tool_focus:
+          - Package metadata
+          - Documentation
+          - Handoff evidence
+        invoke_for:
+          - Package candidates
+          - Release readiness
+        runtime_policy:
+          default_execution_mode: standalone_fresh_session
+          worktree_strategy: read_only_preferred
+          side_effects_allowed: false
+role_aliases:
+  - role_id: application-developer
+    aliases:
+      - Builder
+      - Implementer
+  - role_id: quality-reviewer
+    aliases:
+      - Validator
+      - Technical reviewer
+  - role_id: experience-reviewer
+    aliases:
+      - UX reviewer
+      - Evidence auditor
+  - role_id: release-coordinator
+    aliases:
+      - Release steward
+proposed_capabilities:
+  - name: Accessibility specialist
+    detail: Consider for work that requires a dedicated assistive-technology review.
+  - name: Performance analyst
+    detail: Consider when measured latency or resource usage becomes a delivery risk.
+invoke_matrix:
+  - primary_role_id: intake-coordinator
+    supporting_role_ids:
+      - delivery-planner
+      - delivery-lead
+    trigger: A new or ambiguous request arrives.
+    verification: Choose the initial verification level before planning.
+  - primary_role_id: delivery-planner
+    supporting_role_ids:
+      - intake-coordinator
+      - delivery-lead
+    trigger: Work needs an approval-ready implementation plan.
+    verification: Define focused, complete, and manual checks.
+  - primary_role_id: application-developer
+    supporting_role_ids:
+      - delivery-planner
+      - quality-reviewer
+    trigger: An approved feature or fix is ready to implement.
+    verification: Follow a focused RED-GREEN-REFACTOR cycle.
+  - primary_role_id: quality-reviewer
+    supporting_role_ids:
+      - application-developer
+      - experience-reviewer
+    trigger: Source or configuration behavior changed.
+    verification: Run the complete technical candidate gate.
+  - primary_role_id: experience-reviewer
+    supporting_role_ids:
+      - application-developer
+      - quality-reviewer
+    trigger: User-facing behavior or evidence changed.
+    verification: Exercise responsive and accessible interaction states.
+  - primary_role_id: release-coordinator
+    supporting_role_ids:
+      - quality-reviewer
+      - delivery-lead
+    trigger: Package metadata or rollout instructions changed.
+    verification: Confirm identity, documentation, and rollback boundaries.
+  - primary_role_id: delivery-lead
+    supporting_role_ids:
+      - intake-coordinator
+      - delivery-planner
+    trigger: Delivery needs a routing or completion decision.
+    verification: Review scope, evidence, and remaining risks.
+  - primary_role_id: application-developer
+    supporting_role_ids:
+      - experience-reviewer
+    trigger: A user-interface behavior requires implementation.
+    verification: Test both expanded and collapsed accessible states.
+  - primary_role_id: quality-reviewer
+    supporting_role_ids:
+      - release-coordinator
+    trigger: An exact package candidate is ready for handoff.
+    verification: Re-run the package and source-hygiene gates.

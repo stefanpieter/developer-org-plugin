@@ -281,6 +281,677 @@ def _render_desktop_telemetry(summaries: dict[str, dict]) -> dict[str, str]:
     return json.loads(completed.stdout)
 
 
+def test_dashboard_labels_consultant_context_policies_in_runtime_chips():
+    source = DASHBOARD_JS.read_text(encoding="utf-8")
+    list_helper = re.search(
+        r"^  function list\(value\) \{.*?^  \}",
+        source,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    runtime_helper = re.search(
+        r"^  function runtimeChips\(policy\) \{.*?^  \}",
+        source,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert list_helper is not None and runtime_helper is not None
+    script = "\n".join(
+        [
+            list_helper.group(0),
+            runtime_helper.group(0),
+            "const consultant = { runtime_policy: {",
+            '  default_execution_mode: "standalone_fresh_session",',
+            '  worktree_strategy: "read_only_preferred",',
+            '  context_length_policy: "max_supported",',
+            '  context_policy: "low_context_problem_statement_only",',
+            '  allowed_execution_modes: ["standalone_fresh_session"],',
+            "  side_effects_allowed: false,",
+            "} };",
+            "process.stdout.write(JSON.stringify(runtimeChips(consultant.runtime_policy)));",
+        ]
+    )
+
+    completed = subprocess.run(
+        ["node", "--input-type=module", "--eval", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert json.loads(completed.stdout) == [
+        "Default execution mode: standalone_fresh_session",
+        "Worktree strategy: read_only_preferred",
+        "Context length policy: max_supported",
+        "Context policy: low_context_problem_statement_only",
+        "Allowed execution mode: standalone_fresh_session",
+        "Side effects allowed: no",
+    ]
+
+
+def test_desktop_labels_consultant_context_policies_in_runtime_chips():
+    source = DESKTOP_JS.read_text(encoding="utf-8")
+    list_helper = re.search(
+        r"^function list\(value\) \{.*?^\}",
+        source,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    runtime_helper = re.search(
+        r"^function runtimeChips\(policy\) \{.*?^\}",
+        source,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert list_helper is not None and runtime_helper is not None
+    script = "\n".join(
+        [
+            list_helper.group(0),
+            runtime_helper.group(0),
+            "const consultant = { runtime_policy: {",
+            '  default_execution_mode: "standalone_fresh_session",',
+            '  worktree_strategy: "read_only_preferred",',
+            '  context_length_policy: "max_supported",',
+            '  context_policy: "low_context_problem_statement_only",',
+            '  allowed_execution_modes: ["standalone_fresh_session"],',
+            "  side_effects_allowed: false,",
+            "} };",
+            "process.stdout.write(JSON.stringify(runtimeChips(consultant.runtime_policy)));",
+        ]
+    )
+
+    completed = subprocess.run(
+        ["node", "--input-type=module", "--eval", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert json.loads(completed.stdout) == [
+        "Default execution mode: standalone_fresh_session",
+        "Worktree strategy: read_only_preferred",
+        "Context length policy: max_supported",
+        "Context policy: low_context_problem_statement_only",
+        "Allowed execution mode: standalone_fresh_session",
+        "Side effects allowed: no",
+    ]
+
+
+def test_dashboard_renders_rich_hierarchy_and_accessible_section_disclosure():
+    source = DASHBOARD_JS.read_text(encoding="utf-8")
+    css = DASHBOARD_CSS.read_text(encoding="utf-8")
+    renderers = re.search(
+        r"  function list\(value\) \{.*?(?=  function fetchHeaderAsset)",
+        source,
+        flags=re.DOTALL,
+    )
+    assert renderers is not None
+    assert "function OrganisationView" in renderers.group(0)
+    rich_summary = {
+        "pack": {
+            "label": "Example Engineering",
+            "counts": {"roles": 2, "sections": 1},
+            "assets": {},
+            "theme": {},
+            "links": [],
+            "organization": {
+                "overview": {
+                    "title": "Hermes agent org chart",
+                    "description": "A visible operating model.",
+                    "badges": ["Lead-directed", "Verification gated"],
+                },
+                "workflow_steps": ["Route the request", "Verify the result"],
+                "verification_levels": [
+                    {
+                        "id": "V1",
+                        "label": "Logical verification",
+                        "detail": "Check implementation logic.",
+                    }
+                ],
+                "lead": {
+                    "id": "delivery-lead",
+                    "label": "Delivery Lead",
+                    "title": "Engineering lead",
+                    "summary": "Coordinates delivery.",
+                    "position": "Executive lead",
+                    "model": "Host-selected model",
+                    "mission": "Own delivery end to end.",
+                    "reports_to": "Operator",
+                    "activation": "Always active",
+                    "responsibilities": ["Route work"],
+                    "tool_focus": ["Planning"],
+                    "invoke_for": ["Orchestration"],
+                    "runtime_policy": {
+                        "default_execution_mode": "persistent_role_instance",
+                        "worktree_strategy": "shared",
+                    },
+                },
+                "sections": [
+                    {
+                        "id": "delivery",
+                        "label": "Delivery",
+                        "description": "Build and verification roles.",
+                        "lane": "Core execution",
+                        "roles": [
+                            {
+                                "id": "developer",
+                                "label": "Developer",
+                                "title": "Implementation",
+                                "summary": "Builds approved changes.",
+                                "position": "Implementation specialist",
+                                "model": "Pack model policy",
+                                "mission": "Build the approved change.",
+                                "reports_to": "Delivery Lead",
+                                "activation": "After approval",
+                                "responsibilities": ["Write tests"],
+                                "tool_focus": ["Code"],
+                                "invoke_for": ["Feature work"],
+                                "runtime_policy": {
+                                    "default_execution_mode": "standalone_fresh_session",
+                                    "worktree_strategy": "isolated_required",
+                                },
+                            }
+                        ],
+                    }
+                ],
+                "role_aliases": [
+                    {"role_id": "developer", "aliases": ["Builder"]}
+                ],
+                "proposed_capabilities": [
+                    {
+                        "name": "Accessibility specialist",
+                        "detail": "Proposed for focused reviews.",
+                    }
+                ],
+                "invoke_matrix": [
+                    {
+                        "primary_role_id": "developer",
+                        "supporting_role_ids": ["delivery-lead"],
+                        "trigger": "A reviewed change is ready.",
+                        "verification": "Run required checks.",
+                    }
+                ],
+            },
+        },
+        "telemetry": {
+            "delegates": {"available": False},
+            "standalone_runs": {"available": False},
+            "codex_quota": {"available": False},
+        },
+    }
+    minimal_summary = {
+        "pack": {
+            "label": "Minimal Team",
+            "counts": {"roles": 2, "sections": 1},
+            "assets": {},
+            "theme": {},
+            "links": [],
+            "organization": {
+                "lead": {
+                    "id": "lead",
+                    "label": "Lead",
+                    "title": "Lead role",
+                    "summary": "Coordinates work.",
+                },
+                "sections": [
+                    {
+                        "id": "build",
+                        "label": "Build",
+                        "roles": [
+                            {
+                                "id": "builder",
+                                "label": "Builder",
+                                "title": "Implementation",
+                                "summary": "Builds work.",
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        "telemetry": rich_summary["telemetry"],
+    }
+    script = "\n".join(
+        [
+            "function h(type, props, ...children) {",
+            "  const projected = Object.assign({}, props || {});",
+            "  if (children.length) projected.children = children;",
+            "  return typeof type === 'function'",
+            "    ? type(projected)",
+            "    : { type, props: projected, children };",
+            "}",
+            "function text(node) {",
+            "  if (node === null || node === undefined || node === false) return [];",
+            "  if (Array.isArray(node)) return node.flatMap(text);",
+            "  if (typeof node === 'object') return text(node.children);",
+            "  return [String(node)];",
+            "}",
+            "function find(node, predicate) {",
+            "  if (Array.isArray(node)) {",
+            "    for (const child of node) {",
+            "      const found = find(child, predicate);",
+            "      if (found) return found;",
+            "    }",
+            "    return null;",
+            "  }",
+            "  if (!node || typeof node !== 'object') return null;",
+            "  if (predicate(node)) return node;",
+            "  const children = Array.isArray(node.children) ? node.children : [node.children];",
+            "  for (const child of children) {",
+            "    const found = find(child, predicate);",
+            "    if (found) return found;",
+            "  }",
+            "  return null;",
+            "}",
+            renderers.group(0),
+            f"const richSummary = {json.dumps(rich_summary)};",
+            f"const minimalSummary = {json.dumps(minimal_summary)};",
+            "let open = true;",
+            "let reloads = 0;",
+            "function renderRich() {",
+            "  return OrganisationView({",
+            "    summary: richSummary,",
+            "    openSections: { delivery: open },",
+            "    onToggleSection() { open = !open; },",
+            "    onReload() { reloads += 1; },",
+            "    loading: false, lastCheckedAt: 1800000000000, headerAssetUrl: null,",
+            "  });",
+            "}",
+            "const expanded = renderRich();",
+            "const toggle = find(expanded, node =>",
+            "  node.type === 'button' && node.props['data-section-id'] === 'delivery'",
+            ");",
+            "const reload = find(expanded, node =>",
+            "  node.type === 'button' && text(node).join('') === 'Reload registry'",
+            ");",
+            "reload.props.onClick();",
+            "toggle.props.onClick();",
+            "const collapsed = renderRich();",
+            "const collapsedToggle = find(collapsed, node =>",
+            "  node.type === 'button' && node.props['data-section-id'] === 'delivery'",
+            ");",
+            "const minimal = OrganisationView({",
+            "  summary: minimalSummary, openSections: {}, onToggleSection() {},",
+            "  onReload() {}, loading: false, lastCheckedAt: null, headerAssetUrl: null,",
+            "});",
+            "process.stdout.write(JSON.stringify({",
+            "  expanded: text(expanded).join(' | '),",
+            "  collapsed: text(collapsed).join(' | '),",
+            "  minimal: text(minimal).join(' | '),",
+            "  expandedAria: toggle.props['aria-expanded'],",
+            "  collapsedAria: collapsedToggle.props['aria-expanded'],",
+            "  expandedToggle: text(toggle).join(' | '),",
+            "  collapsedToggle: text(collapsedToggle).join(' | '),",
+            "  toggleType: toggle.props.type, reloads,",
+            "}));",
+        ]
+    )
+    completed = subprocess.run(
+        ["node", "--input-type=module", "--eval", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rendered = json.loads(completed.stdout)
+
+    for marker in (
+        "Hermes agent org chart",
+        "01",
+        "Route the request",
+        "V1",
+        "Logical verification",
+        "Registry status",
+        "Last checked",
+        "Delivery Lead",
+        "Executive lead",
+        "Host-selected model",
+        "Own delivery end to end.",
+        "Core execution",
+        "Build and verification roles.",
+        "Implementation specialist",
+        "Pack model policy",
+        "Reports to",
+        "After approval",
+        "Core responsibilities",
+        "Tool / focus lane",
+        "Invoke for",
+        "Runtime policy",
+        "Approved role aliases & proposed capability additions",
+        "Builder",
+        "Accessibility specialist",
+        "Invoke matrix",
+        "A reviewed change is ready.",
+        "Run required checks.",
+    ):
+        assert marker in rendered["expanded"]
+    assert rendered["expandedAria"] is True
+    assert rendered["collapsedAria"] is False
+    assert "Collapse ↑" in rendered["expandedToggle"]
+    assert "Expand ↓" in rendered["collapsedToggle"]
+    assert rendered["toggleType"] == "button"
+    assert rendered["reloads"] == 1
+    assert "Implementation specialist" not in rendered["collapsed"]
+    assert "Hermes agent org chart" in rendered["minimal"]
+    assert "Lead" in rendered["minimal"]
+    assert "Builder" in rendered["minimal"]
+    assert "undefined" not in rendered["minimal"]
+    assert "overflow-y: auto" in css
+    assert "var(--color-primary)" in css
+
+
+def test_dashboard_mobile_css_bounds_rich_content_to_one_column():
+    css = DASHBOARD_CSS.read_text(encoding="utf-8")
+
+    def declarations(block: str) -> dict[str, str]:
+        parsed = {}
+        for declaration in block.split(";"):
+            if ":" not in declaration:
+                continue
+            name, value = declaration.split(":", 1)
+            parsed[name.strip()] = value.strip()
+        return parsed
+
+    root_match = re.search(r"\.developer-org-root \{(?P<body>.*?)\n\}", css, re.DOTALL)
+    assert root_match is not None
+    root = declarations(root_match.group("body"))
+    assert root["max-width"] == "min(90rem, 100%)"
+    assert root["min-width"] == "0"
+    assert root["overflow-x"] == "hidden"
+
+    marker = "@media (max-width: 48rem) {"
+    assert css.count(marker) == 1
+    mobile = css.split(marker, 1)[1].rsplit("}", 1)[0]
+    rules: dict[str, dict[str, str]] = {}
+    for selector_list, body in re.findall(r"([^{}]+)\{([^{}]*)\}", mobile):
+        rule = declarations(body)
+        for selector in selector_list.split(","):
+            rules[selector.strip()] = rule
+
+    for selector in (
+        ".developer-org-overview-grid",
+        ".developer-org-step-grid",
+        ".developer-org-verification-grid",
+        ".developer-org-evidence-grid",
+        ".developer-org-role-grid",
+        ".developer-org-role-facts",
+        ".developer-org-connector-grid",
+        ".developer-org-sections",
+        ".developer-org-alias-grid",
+        ".developer-org-invoke-grid",
+    ):
+        assert rules[selector]["grid-template-columns"] == "minmax(0, 1fr)"
+
+    for selector in (".developer-org-row", ".developer-org-status-line"):
+        assert rules[selector]["align-items"] == "flex-start"
+        assert rules[selector]["flex-direction"] == "column"
+
+    for selector in (
+        ".developer-org-row > *",
+        ".developer-org-status-line > *",
+    ):
+        assert rules[selector]["min-width"] == "0"
+        assert rules[selector]["overflow-wrap"] == "anywhere"
+
+    for selector in (
+        ".developer-org-row strong",
+        ".developer-org-status-line strong",
+    ):
+        assert rules[selector]["text-align"] == "left"
+
+
+def test_desktop_renders_rich_hierarchy_and_accessible_section_disclosure():
+    source = DESKTOP_JS.read_text(encoding="utf-8")
+    renderers = re.search(
+        r"^function list\(value\) \{.*?(?=^function OrganisationPage)",
+        source,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert renderers is not None
+    assert "function OverviewCard" in renderers.group(0)
+    rich_summary = {
+        "pack": {
+            "label": "Example Engineering",
+            "counts": {"roles": 2, "sections": 1},
+            "assets": {},
+            "links": [],
+            "organization": {
+                "overview": {
+                    "title": "Hermes agent org chart",
+                    "description": "A visible operating model.",
+                    "badges": ["Lead-directed"],
+                },
+                "workflow_steps": ["Route the request"],
+                "verification_levels": [
+                    {
+                        "id": "V1",
+                        "label": "Logical verification",
+                        "detail": "Check implementation logic.",
+                    }
+                ],
+                "lead": {
+                    "id": "delivery-lead",
+                    "label": "Delivery Lead",
+                    "title": "Engineering lead",
+                    "summary": "Coordinates delivery.",
+                    "position": "Executive lead",
+                    "model": "Host-selected model",
+                    "mission": "Own delivery end to end.",
+                    "reports_to": "Operator",
+                    "activation": "Always active",
+                    "responsibilities": ["Route work"],
+                    "tool_focus": ["Planning"],
+                    "invoke_for": ["Orchestration"],
+                    "runtime_policy": {
+                        "default_execution_mode": "persistent_role_instance",
+                        "worktree_strategy": "shared",
+                    },
+                },
+                "sections": [
+                    {
+                        "id": "delivery",
+                        "label": "Delivery",
+                        "description": "Build and verification roles.",
+                        "lane": "Core execution",
+                        "roles": [
+                            {
+                                "id": "developer",
+                                "label": "Developer",
+                                "title": "Implementation",
+                                "summary": "Builds approved changes.",
+                                "position": "Implementation specialist",
+                                "model": "Pack model policy",
+                                "mission": "Build the approved change.",
+                                "reports_to": "Delivery Lead",
+                                "activation": "After approval",
+                                "responsibilities": ["Write tests"],
+                                "tool_focus": ["Code"],
+                                "invoke_for": ["Feature work"],
+                                "runtime_policy": {
+                                    "default_execution_mode": "standalone_fresh_session",
+                                    "worktree_strategy": "isolated_required",
+                                },
+                            }
+                        ],
+                    }
+                ],
+                "role_aliases": [
+                    {"role_id": "developer", "aliases": ["Builder"]}
+                ],
+                "proposed_capabilities": [
+                    {
+                        "name": "Accessibility specialist",
+                        "detail": "Proposed for focused reviews.",
+                    }
+                ],
+                "invoke_matrix": [
+                    {
+                        "primary_role_id": "developer",
+                        "supporting_role_ids": ["delivery-lead"],
+                        "trigger": "A reviewed change is ready.",
+                        "verification": "Run required checks.",
+                    }
+                ],
+            },
+        },
+        "telemetry": {
+            "delegates": {"available": False},
+            "standalone_runs": {"available": False},
+            "codex_quota": {"available": False},
+        },
+    }
+    minimal_summary = {
+        "pack": {
+            "label": "Minimal Team",
+            "counts": {"roles": 2, "sections": 1},
+            "assets": {},
+            "links": [],
+            "organization": {
+                "lead": {
+                    "id": "lead",
+                    "label": "Lead",
+                    "title": "Lead role",
+                    "summary": "Coordinates work.",
+                },
+                "sections": [
+                    {
+                        "id": "build",
+                        "label": "Build",
+                        "roles": [
+                            {
+                                "id": "builder",
+                                "label": "Builder",
+                                "title": "Implementation",
+                                "summary": "Builds work.",
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        "telemetry": rich_summary["telemetry"],
+    }
+    script = "\n".join(
+        [
+            "function element(type, props) {",
+            "  const projected = props || {};",
+            "  return typeof type === 'function'",
+            "    ? type(projected)",
+            "    : { type, props: projected, children: projected.children };",
+            "}",
+            "const jsx = element;",
+            "const jsxs = element;",
+            "function ScrollArea(props) { return props.children; }",
+            "function text(node) {",
+            "  if (node === null || node === undefined || node === false) return [];",
+            "  if (Array.isArray(node)) return node.flatMap(text);",
+            "  if (typeof node === 'object') return text(node.children);",
+            "  return [String(node)];",
+            "}",
+            "function find(node, predicate) {",
+            "  if (Array.isArray(node)) {",
+            "    for (const child of node) {",
+            "      const found = find(child, predicate);",
+            "      if (found) return found;",
+            "    }",
+            "    return null;",
+            "  }",
+            "  if (!node || typeof node !== 'object') return null;",
+            "  if (predicate(node)) return node;",
+            "  const children = Array.isArray(node.children) ? node.children : [node.children];",
+            "  for (const child of children) {",
+            "    const found = find(child, predicate);",
+            "    if (found) return found;",
+            "  }",
+            "  return null;",
+            "}",
+            renderers.group(0),
+            f"const richSummary = {json.dumps(rich_summary)};",
+            f"const minimalSummary = {json.dumps(minimal_summary)};",
+            "const ctx = { os: { openExternal() {} } };",
+            "let open = true;",
+            "let reloads = 0;",
+            "function renderRich() {",
+            "  return LoadedOrganisation({",
+            "    ctx, data: richSummary, openSections: { delivery: open },",
+            "    onToggleSection() { open = !open; },",
+            "    onReload() { reloads += 1; },",
+            "    loading: false, lastCheckedAt: 1800000000000,",
+            "  });",
+            "}",
+            "const expanded = renderRich();",
+            "const toggle = find(expanded, node =>",
+            "  node.type === 'button' && node.props['data-section-id'] === 'delivery'",
+            ");",
+            "const reload = find(expanded, node =>",
+            "  node.type === 'button' && text(node).join('') === 'Reload registry'",
+            ");",
+            "reload.props.onClick();",
+            "toggle.props.onClick();",
+            "const collapsed = renderRich();",
+            "const collapsedToggle = find(collapsed, node =>",
+            "  node.type === 'button' && node.props['data-section-id'] === 'delivery'",
+            ");",
+            "const minimal = LoadedOrganisation({",
+            "  ctx, data: minimalSummary, openSections: {}, onToggleSection() {},",
+            "  onReload() {}, loading: false, lastCheckedAt: null,",
+            "});",
+            "process.stdout.write(JSON.stringify({",
+            "  expanded: text(expanded).join(' | '),",
+            "  collapsed: text(collapsed).join(' | '),",
+            "  minimal: text(minimal).join(' | '),",
+            "  expandedAria: toggle.props['aria-expanded'],",
+            "  collapsedAria: collapsedToggle.props['aria-expanded'],",
+            "  expandedToggle: text(toggle).join(' | '),",
+            "  collapsedToggle: text(collapsedToggle).join(' | '),",
+            "  toggleType: toggle.props.type, reloads,",
+            "}));",
+        ]
+    )
+    completed = subprocess.run(
+        ["node", "--input-type=module", "--eval", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rendered = json.loads(completed.stdout)
+
+    for marker in (
+        "Hermes agent org chart",
+        "01",
+        "Route the request",
+        "V1",
+        "Registry status",
+        "Last checked",
+        "Delivery Lead",
+        "Executive lead",
+        "Host-selected model",
+        "Core execution",
+        "Implementation specialist",
+        "Pack model policy",
+        "Reports to",
+        "Core responsibilities",
+        "Tool / focus lane",
+        "Invoke for",
+        "Runtime policy",
+        "Approved role aliases & proposed capability additions",
+        "Builder",
+        "Accessibility specialist",
+        "Invoke matrix",
+        "A reviewed change is ready.",
+    ):
+        assert marker in rendered["expanded"]
+    assert rendered["expandedAria"] is True
+    assert rendered["collapsedAria"] is False
+    assert "Collapse ↑" in rendered["expandedToggle"]
+    assert "Expand ↓" in rendered["collapsedToggle"]
+    assert rendered["toggleType"] == "button"
+    assert rendered["reloads"] == 1
+    assert "Implementation specialist" not in rendered["collapsed"]
+    assert "Hermes agent org chart" in rendered["minimal"]
+    assert "Lead" in rendered["minimal"]
+    assert "Builder" in rendered["minimal"]
+    assert "undefined" not in rendered["minimal"]
+    assert "ScrollArea" in source
+    assert "var(--ui-text-secondary)" in source
+    assert "var(--ui-stroke-secondary)" in source
+
+
 def test_dashboard_consumes_pack_and_aggregate_summary_via_host_sdk():
     source = DASHBOARD_JS.read_text(encoding="utf-8")
     css = DASHBOARD_CSS.read_text(encoding="utf-8")

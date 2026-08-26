@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/stefanpieter/developer-org-plugin/schema/organization-chart-v1.schema.json",
+  "title": "Developer Organisation Chart v1",
+  "description": "Minimal lead and section data with an optional bounded rich presentation contract. Unknown fields are ignored by the public projection.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["lead", "sections"],
+  "properties": {
+    "overview": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "badges": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    },
+    "workflow_steps": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
+    "verification_levels": {
+      "type": "array",
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/verification_level" }
+    },
+    "lead": { "$ref": "#/$defs/role" },
+    "sections": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/section" }
+    },
+    "invoke_matrix": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/invoke_row" }
+    },
+    "role_aliases": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/alias_group" }
+    },
+    "proposed_capabilities": {
+      "type": "array",
+      "maxItems": 128,
+      "items": { "$ref": "#/$defs/proposed_capability" }
+    }
+  },
+  "$defs": {
+    "role_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "detail_list": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
+    "runtime_policy": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "default_execution_mode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "worktree_strategy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "context_length_policy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "context_policy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "allowed_execution_modes": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "side_effects_allowed": { "type": "boolean" }
+      }
+    },
+    "role": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "label", "title", "summary"],
+      "properties": {
+        "id": { "$ref": "#/$defs/role_id" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "position": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "mission": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "reports_to": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "activation": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "responsibilities": { "$ref": "#/$defs/detail_list" },
+        "tool_focus": { "$ref": "#/$defs/detail_list" },
+        "invoke_for": { "$ref": "#/$defs/detail_list" },
+        "runtime_policy": { "$ref": "#/$defs/runtime_policy" }
+      }
+    },
+    "section": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "label", "roles"],
+      "properties": {
+        "id": { "$ref": "#/$defs/role_id" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "lane": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "roles": {
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/$defs/role" }
+        }
+      }
+    },
+    "verification_level": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "label", "detail"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+        },
+        "label": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 2048 }
+      }
+    },
+    "invoke_row": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "primary_role_id",
+        "supporting_role_ids",
+        "trigger",
+        "verification"
+      ],
+      "properties": {
+        "primary_role_id": { "$ref": "#/$defs/role_id" },
+        "supporting_role_ids": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/role_id" }
+        },
+        "trigger": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "verification": { "type": "string", "minLength": 1, "maxLength": 2048 }
+      }
+    },
+    "alias_group": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["role_id", "aliases"],
+      "properties": {
+        "role_id": { "$ref": "#/$defs/role_id" },
+        "aliases": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+        }
+      }
+    },
+    "proposed_capability": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["name", "detail"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 2048 }
+      }
+    }
+  }
+}

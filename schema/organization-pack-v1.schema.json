@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Developer Organisation Pack v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema_version", "id", "label", "plugin_compatibility"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "label": { "type": "string", "minLength": 1 },
+    "plugin_compatibility": { "type": "string", "minLength": 1 },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "org_chart": { "type": "string" },
+        "role_mappings": { "type": "string" },
+        "theme": { "type": "string" },
+        "links": { "type": "string" }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+      "additionalProperties": { "type": "string", "pattern": "^assets/" }
+    }
+  }
+}

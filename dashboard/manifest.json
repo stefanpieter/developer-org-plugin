@@ -1,0 +1,15 @@
+{
+  "name": "developer-org-plugin",
+  "label": "Developer Organisation",
+  "description": "Read-only organisation structure and aggregate execution telemetry",
+  "icon": "Code",
+  "version": "0.1.0",
+  "tab": {
+    "path": "/developer-organisation",
+    "position": "after:analytics"
+  },
+  "slots": [],
+  "api": "plugin_api.py",
+  "entry": "dist/index.js?v=0.1.0",
+  "css": "dist/style.css?v=0.1.0"
+}

@@ -1,0 +1,11 @@
+schema_version: 1.0.0
+id: demo-engineering
+label: Demo Engineering
+plugin_compatibility: ">=0.1.0,<0.2.0"
+files:
+  org_chart: org-chart.yaml
+  role_mappings: role-mappings.yaml
+  theme: theme.yaml
+  links: links.yaml
+assets:
+  diagram_mark: assets/diagram-mark.svg

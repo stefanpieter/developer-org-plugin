@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VERIFIER = REPO_ROOT / "scripts" / "verify_package.py"
@@ -41,7 +42,7 @@ def test_package_verifier_is_local_json_and_does_not_mutate_hermes_home(tmp_path
     assert report == {
         "ok": True,
         "plugin_id": "developer-org-plugin",
-        "version": "0.1.0",
+        "version": "0.1.1",
         "checks": {
             "dashboard_manifest": "passed",
             "dashboard_syntax": "passed",
@@ -49,6 +50,7 @@ def test_package_verifier_is_local_json_and_does_not_mutate_hermes_home(tmp_path
             "desktop_syntax": "passed",
             "native_manifest": "passed",
             "operations_guidance": "passed",
+            "schemas": "passed",
             "source_hygiene": "passed",
         },
     }
@@ -110,9 +112,50 @@ def test_package_verifier_reports_sanitised_selected_pack_success(tmp_path: Path
         "schema_version": "1.0.0",
         "id": "demo-engineering",
         "label": "Demo Engineering",
-        "counts": {"sections": 1, "roles": 3},
+        "counts": {"sections": 3, "roles": 7},
     }
     assert str(REPO_ROOT) not in completed.stdout
+
+
+def test_package_verifier_rejects_duplicate_runtime_allowed_execution_modes(
+    tmp_path: Path,
+):
+    selected_pack = tmp_path / "private-duplicate-mode-pack"
+    shutil.copytree(REPO_ROOT / "demo-pack", selected_pack)
+    chart_path = selected_pack / "org-chart.yaml"
+    chart = yaml.safe_load(chart_path.read_text(encoding="utf-8"))
+    chart["lead"]["runtime_policy"]["allowed_execution_modes"] = [
+        "standalone_fresh_session",
+        "standalone_fresh_session",
+    ]
+    chart_path.write_text(yaml.safe_dump(chart, sort_keys=False), encoding="utf-8")
+
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(VERIFIER),
+            "--root",
+            str(REPO_ROOT),
+            "--pack-path",
+            str(selected_pack),
+            "--json",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 1
+    report = json.loads(completed.stdout)
+    assert report["ok"] is False
+    assert report["selected_pack"] == {
+        "status": "failed",
+        "code": "invalid_org_chart",
+        "message": "Organisation chart data is invalid.",
+    }
+    assert completed.stderr == ""
+    assert str(selected_pack) not in completed.stdout
 
 
 def test_package_verifier_accepts_selected_pack_through_symlinked_ancestor(
@@ -149,7 +192,7 @@ def test_package_verifier_accepts_selected_pack_through_symlinked_ancestor(
         "schema_version": "1.0.0",
         "id": "demo-engineering",
         "label": "Demo Engineering",
-        "counts": {"sections": 1, "roles": 3},
+        "counts": {"sections": 3, "roles": 7},
     }
     assert completed.stderr == ""
     assert str(configured) not in completed.stdout
@@ -194,7 +237,7 @@ def test_package_verifier_accepts_macos_tmp_alias_for_selected_pack():
         "schema_version": "1.0.0",
         "id": "demo-engineering",
         "label": "Demo Engineering",
-        "counts": {"sections": 1, "roles": 3},
+        "counts": {"sections": 3, "roles": 7},
     }
     assert completed.stderr == ""
     assert str(selected_pack) not in completed.stdout
@@ -304,7 +347,7 @@ def test_operations_gives_ordered_validate_configure_enable_confirm_restart_flow
         '"schema_version": "1.0.0"',
         '"id": "demo-engineering"',
         '"label": "Demo Engineering"',
-        '"counts": {"roles": 3, "sections": 1}',
+        '"counts": {"roles": 7, "sections": 3}',
     ):
         assert success_field in operations
 
@@ -325,6 +368,21 @@ def test_operations_discloses_selected_pack_success_privacy_boundary():
     assert (
         "Operators must redact `id` and `label` before sharing"
         in selected_pack_guidance
+    )
+
+
+def test_operations_documents_runtime_policy_validation_boundaries():
+    operations = " ".join(
+        (REPO_ROOT / "docs" / "operations.md").read_text(encoding="utf-8").split()
+    )
+
+    assert (
+        "`context_length_policy` and `context_policy` are validated and preserved "
+        "independently"
+    ) in operations
+    assert (
+        "Duplicate `allowed_execution_modes` entries fail selected-pack verification."
+        in operations
     )
 
 

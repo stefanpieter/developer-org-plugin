@@ -1,5 +1,5 @@
 name: developer-org-plugin
-version: 0.1.0
+version: 0.1.1
 manifest_version: 1
 api_version: 1
 description: Generic read-only developer organisation views backed by an external pack.

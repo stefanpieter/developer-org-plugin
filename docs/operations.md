@@ -53,12 +53,18 @@ The installation remains disabled while you complete this sequence:
    A successful `selected_pack` field has this bounded form:
 
    ```json
-   {"status": "passed", "schema_version": "1.0.0", "id": "demo-engineering", "label": "Demo Engineering", "counts": {"roles": 3, "sections": 1}}
+   {"status": "passed", "schema_version": "1.0.0", "id": "demo-engineering", "label": "Demo Engineering", "counts": {"roles": 7, "sections": 3}}
    ```
 
    The verifier also runs the source-package checks. It does not install or enable
    the plugin. Its selected-pack result omits local paths and pack file contents,
    but successful output includes the organisation-controlled `id` and `label`.
+   The same loader validates optional rich organisation fields, their bounded
+   arrays and invoke/alias role references; minimal lead/section/role packs remain
+   compatible. Compare rich packs with `schema/organization-chart-v1.schema.json`.
+   `context_length_policy` and `context_policy` are validated and preserved
+   independently; neither field substitutes for the other. Duplicate
+   `allowed_execution_modes` entries fail selected-pack verification.
    Those fields may identify a private team or organisation.
    Operators must redact `id` and `label` before sharing verifier output. Stop
    unless the top-level `ok` value and selected-pack status are both successful.
@@ -138,7 +144,7 @@ same selected-pack command before enabling or restarting anything:
 | `invalid_pack_metadata` | Compare `pack.yaml` with the versioned schema and correct its id, compatibility, file and asset declarations. |
 | `unsupported_schema_version` | Use a schema 1.0.0 pack or a reviewed plugin release that supports the declared schema; do not relabel an unmigrated pack. |
 | `incompatible_plugin_version` | Review `plugin_compatibility`; use a genuinely compatible pack or a separately reviewed compatible plugin revision. |
-| `invalid_org_chart` | Correct the lead, sections and roles, including required strings, unique ids and declared size limits. |
+| `invalid_org_chart` | Correct the lead, sections and roles, including required strings, unique ids, optional rich field shapes, role references and declared size limits. |
 | `invalid_role_mappings` | Map each source role to an id that exists in the validated organisation chart. |
 | `invalid_theme` | Keep only valid theme values and ensure `header_asset` names a declared asset id. |
 | `invalid_links` | Use bounded HTTP or HTTPS links with a host and without embedded credentials. |

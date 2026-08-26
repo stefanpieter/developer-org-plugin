@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "developer-org-plugin"
-version = "0.1.0"
+version = "0.1.1"
 description = "Generic Hermes developer-organisation plugin backed by external packs"
 readme = "README.md"
 requires-python = ">=3.10,<4"

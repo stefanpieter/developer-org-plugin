@@ -41,8 +41,8 @@ shows the format without representing a real organisation.
 
 You need a source checkout, Python 3.10 or newer, and a Hermes installation with
 plugin support. Node.js is also needed for the JavaScript syntax checks.
-Version 0.1.0 supports macOS and Linux on a POSIX filesystem with no-follow and
-directory-descriptor support. Windows is unsupported in 0.1.0.
+Version 0.1.1 supports macOS and Linux on a POSIX filesystem with no-follow and
+directory-descriptor support. Windows is unsupported in 0.1.1.
 
 From a reviewed source checkout, create an isolated test environment, install
 the declared dependencies, and run the read-only package checks first:
@@ -95,8 +95,51 @@ organisation-pack/
 `pack.yaml` declares schema and plugin compatibility and names the neighbouring
 files. `org-chart.yaml` defines the lead, sections and roles. Use the versioned
 [`schema/organization-pack-v1.schema.json`](schema/organization-pack-v1.schema.json)
-and the executable [`demo-pack/`](demo-pack/) example rather than copying every
-schema field from prose.
+for `pack.yaml`, the versioned
+[`schema/organization-chart-v1.schema.json`](schema/organization-chart-v1.schema.json)
+for `org-chart.yaml`, and the executable [`demo-pack/`](demo-pack/) example.
+
+### Optional rich organisation fields
+
+Minimal packs remain valid. They need only a `lead` and `sections`; every lead
+and role keeps the existing required `id`, `label`, `title` and `summary`, while
+each section keeps `id`, `label` and `roles`. The clients derive safe headings
+and empty-state copy when no optional presentation data is present.
+
+Rich packs may add these bounded fields to `org-chart.yaml`:
+
+- `overview`: an object with optional `title`, `description` and a `badges`
+  string array.
+- `workflow_steps`: an ordered string array rendered as numbered cards.
+- `verification_levels`: objects with required `id`, `label` and `detail`.
+- `invoke_matrix`: objects with `primary_role_id`, `supporting_role_ids`,
+  `trigger` and `verification`. Every referenced role id must exist in the same
+  chart.
+- `role_aliases`: grouped objects with `role_id` and an `aliases` string array.
+- `proposed_capabilities`: objects with required `name` and `detail`.
+- Sections may add `description` and `lane`.
+- A lead or role may add `position`, `model`, `mission`, `reports_to`,
+  `activation`, `responsibilities`, `tool_focus`, `invoke_for` and
+  `runtime_policy`. The runtime object may contain `default_execution_mode`,
+  `worktree_strategy`, `context_length_policy`, `context_policy`,
+  `allowed_execution_modes` and the boolean `side_effects_allowed`.
+  `context_length_policy` selects the context-window length, while
+  `context_policy` defines which context content may be supplied.
+  The two context fields are independent; neither substitutes for the other.
+  `allowed_execution_modes` entries must be unique.
+
+Public keys use `snake_case` only. Legacy camelCase keys are ignored rather than
+adapted, so pack authors should migrate them to the documented names. Unknown
+fields are not returned by the public projection. Known rich fields fail closed
+when their type, item length, cardinality, uniqueness or role reference is
+invalid.
+
+The loader accepts at most 32 workflow steps, 16 verification levels, 128 invoke
+rows, 128 alias groups and 128 proposed capabilities. Role detail arrays accept
+at most 64 items; overview badges and runtime execution modes have smaller
+schema-declared limits. The one-megabyte YAML ceiling, 256-section limit and
+2,048-role total limit also apply. Consult the organisation-chart schema for
+the exact per-string and nested-object bounds.
 
 ## Safety and privacy
 
@@ -126,8 +169,9 @@ Report suspected vulnerabilities privately as described in [`SECURITY.md`](SECUR
 - [`docs/operations.md`](docs/operations.md): source verification and the detailed
   install, upgrade and removal procedures.
 - [`plugin.yaml`](plugin.yaml): plugin identity, dependencies and setting contract.
-- [`schema/organization-pack-v1.schema.json`](schema/organization-pack-v1.schema.json)
-  and [`demo-pack/`](demo-pack/): the pack contract and neutral example.
+- [`schema/organization-pack-v1.schema.json`](schema/organization-pack-v1.schema.json),
+  [`schema/organization-chart-v1.schema.json`](schema/organization-chart-v1.schema.json)
+  and [`demo-pack/`](demo-pack/): the pack contract and neutral rich example.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): contribution and test expectations.
 - [Issue tracker](https://github.com/stefanpieter/developer-org-plugin/issues):
   usage problems and reproducible defects at the intended public location.

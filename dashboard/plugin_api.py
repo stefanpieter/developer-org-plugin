@@ -18,7 +18,7 @@ from typing import Any, Iterator
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.1"
 router = APIRouter()
 
 

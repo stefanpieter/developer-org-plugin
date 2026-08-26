@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 import yaml
 
 PLUGIN_ID = "developer-org-plugin"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 
 def _load_module(path: Path, name: str) -> ModuleType:
@@ -79,10 +79,26 @@ def _demo_pack(root: Path) -> None:
     )
     pack = loader.load_organization_pack(root / "demo-pack")
     if pack.get("id") != "demo-engineering" or pack.get("counts") != {
-        "sections": 1,
-        "roles": 3,
+        "sections": 3,
+        "roles": 7,
     }:
         raise ValueError("demo_pack_round_trip_failed")
+
+
+def _schemas(root: Path) -> None:
+    schema_root = root / "schema"
+    pack = json.loads(
+        (schema_root / "organization-pack-v1.schema.json").read_text(encoding="utf-8")
+    )
+    chart = json.loads(
+        (schema_root / "organization-chart-v1.schema.json").read_text(encoding="utf-8")
+    )
+    if pack.get("properties", {}).get("schema_version", {}).get("const") != "1.0.0":
+        raise ValueError("pack_schema_identity_mismatch")
+    if chart.get("required") != ["lead", "sections"]:
+        raise ValueError("org_chart_schema_identity_mismatch")
+    if not isinstance(chart.get("$defs", {}).get("role"), dict):
+        raise ValueError("org_chart_role_schema_missing")
 
 
 def _selected_pack(root: Path, pack_path: Path) -> dict[str, Any]:
@@ -187,6 +203,7 @@ def verify(root: Path) -> tuple[bool, dict[str, str]]:
         "demo_pack": lambda: _demo_pack(root),
         "dashboard_syntax": lambda: _node_check(root / "dashboard" / "dist" / "index.js"),
         "desktop_syntax": lambda: _node_check(root / "desktop" / "plugin.js"),
+        "schemas": lambda: _schemas(root),
         "source_hygiene": lambda: _source_hygiene(root),
         "operations_guidance": lambda: _operations_guidance(root),
     }

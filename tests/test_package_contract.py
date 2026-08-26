@@ -13,7 +13,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
     import tomli as tomllib  # type: ignore[import-not-found]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 REQUIRED_FILES = (
     ".gitignore",
@@ -25,6 +25,7 @@ REQUIRED_FILES = (
     "plugin.yaml",
     "__init__.py",
     "schema/organization-pack-v1.schema.json",
+    "schema/organization-chart-v1.schema.json",
     "dashboard/manifest.json",
     "dashboard/pack_loader.py",
     "dashboard/plugin_api.py",
@@ -51,6 +52,35 @@ def test_required_generic_plugin_tree_exists():
     missing = [relative for relative in REQUIRED_FILES if not (REPO_ROOT / relative).is_file()]
 
     assert missing == []
+
+
+def test_org_chart_schema_documents_bounded_optional_rich_contract():
+    schema = json.loads(read_required("schema/organization-chart-v1.schema.json"))
+    properties = schema["properties"]
+    role = schema["$defs"]["role"]
+    detail_list = schema["$defs"]["detail_list"]
+    runtime_policy = schema["$defs"]["runtime_policy"]
+
+    assert schema["required"] == ["lead", "sections"]
+    assert properties["sections"]["maxItems"] == 256
+    assert properties["workflow_steps"]["maxItems"] == 32
+    assert properties["verification_levels"]["maxItems"] == 16
+    assert properties["invoke_matrix"]["maxItems"] == 128
+    assert properties["role_aliases"]["maxItems"] == 128
+    assert properties["proposed_capabilities"]["maxItems"] == 128
+    assert role["required"] == ["id", "label", "title", "summary"]
+    assert detail_list["maxItems"] == 64
+    for detail_key in ("responsibilities", "tool_focus", "invoke_for"):
+        assert role["properties"][detail_key] == {"$ref": "#/$defs/detail_list"}
+    for context_key in ("context_length_policy", "context_policy"):
+        assert runtime_policy["properties"][context_key] == {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+        }
+    assert runtime_policy["properties"]["allowed_execution_modes"]["maxItems"] == 16
+    for camel_case in ("reportsTo", "toolFocus", "invokeFor", "runtimePolicy"):
+        assert camel_case not in role["properties"]
 
 
 def test_repository_local_virtual_environment_is_ignored_only_at_root():
@@ -125,7 +155,7 @@ def test_readme_discloses_supported_platform_boundary():
     assert "macOS and Linux" in readme
     assert "POSIX filesystem" in readme
     assert "no-follow and directory-descriptor support" in readme
-    assert "Windows is unsupported in 0.1.0" in readme
+    assert "Windows is unsupported in 0.1.1" in readme
 
 
 def test_readme_pack_example_changes_settings_only():
@@ -141,6 +171,50 @@ def test_readme_pack_example_changes_settings_only():
             }
         }
     }
+
+
+def test_readme_documents_minimal_and_optional_rich_pack_contract():
+    readme = read_required("README.md")
+    assert "schema/organization-chart-v1.schema.json" in readme
+    rich = readme.split("### Optional rich organisation fields", 1)[1].split(
+        "## Safety and privacy", 1
+    )[0]
+
+    assert "Minimal packs remain valid" in rich
+    assert "snake_case" in rich
+    assert "camelCase keys are ignored" in rich
+    for field in (
+        "overview",
+        "workflow_steps",
+        "verification_levels",
+        "invoke_matrix",
+        "role_aliases",
+        "proposed_capabilities",
+        "position",
+        "model",
+        "mission",
+        "reports_to",
+        "activation",
+        "responsibilities",
+        "tool_focus",
+        "invoke_for",
+        "runtime_policy",
+    ):
+        assert f"`{field}`" in rich
+    for declared_limit in ("32 workflow", "16 verification", "128 invoke", "64 items"):
+        assert declared_limit in rich
+
+
+def test_readme_distinguishes_runtime_context_policies_and_mode_uniqueness():
+    readme = read_required("README.md")
+    rich = readme.split("### Optional rich organisation fields", 1)[1].split(
+        "## Safety and privacy", 1
+    )[0]
+
+    assert "`context_length_policy` selects the context-window length" in rich
+    assert "`context_policy` defines which context content may be supplied" in rich
+    assert "The two context fields are independent" in rich
+    assert "`allowed_execution_modes` entries must be unique" in rich
 
 
 def test_public_privacy_docs_disclose_sources_and_response_categories():

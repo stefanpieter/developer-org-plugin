@@ -1,3 +1,7 @@
 mappings:
+  Intake: intake-coordinator
+  Planner: delivery-planner
   Developer: application-developer
   Reviewer: quality-reviewer
+  Experience Reviewer: experience-reviewer
+  Release Coordinator: release-coordinator

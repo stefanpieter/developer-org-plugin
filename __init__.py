@@ -6,7 +6,7 @@ it deliberately registers no model tools or lifecycle hooks.
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 def register(ctx):

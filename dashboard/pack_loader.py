@@ -14,11 +14,12 @@ import yaml
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.1"
 PACK_SCHEMA_VERSION = "1.0.0"
 _MAX_YAML_BYTES = 1_048_576
 _ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _ASSET_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_DISPLAY_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _ASSET_MEDIA_TYPES = {
     ".jpeg": "image/jpeg",
     ".jpg": "image/jpeg",
@@ -32,6 +33,12 @@ _MAX_ROLE_MAPPINGS = 1_024
 _MAX_LINKS = 128
 _MAX_ASSETS = 256
 _MAX_ASSET_INVENTORY_FILES = 4_096
+_MAX_ROLE_DETAIL_ITEMS = 64
+_MAX_WORKFLOW_STEPS = 32
+_MAX_VERIFICATION_LEVELS = 16
+_MAX_INVOKE_ROWS = 128
+_MAX_ALIAS_GROUPS = 128
+_MAX_PROPOSED_CAPABILITIES = 128
 
 _ERROR_MESSAGES = {
     "pack_path_not_configured": "Organisation pack is not configured.",
@@ -168,7 +175,63 @@ def _validate_metadata(
     return pack_id, label, compatibility, files
 
 
-def _validate_role(value: Any, seen: set[str]) -> dict[str, str]:
+def _optional_string(
+    source: Mapping[str, Any], key: str, code: str, *, maximum: int = 4_096
+) -> str | None:
+    if key not in source:
+        return None
+    return _required_string(source.get(key), code, maximum=maximum)
+
+
+def _validate_string_list(
+    value: Any,
+    code: str,
+    *,
+    item_maximum: int = 512,
+    maximum_items: int = _MAX_ROLE_DETAIL_ITEMS,
+) -> list[str]:
+    if not isinstance(value, list) or len(value) > maximum_items:
+        raise PackValidationError(code)
+    return [
+        _required_string(item, code, maximum=item_maximum)
+        for item in value
+    ]
+
+
+def _validate_runtime_policy(value: Any) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise PackValidationError("invalid_org_chart")
+    result: dict[str, Any] = {}
+    for key in (
+        "default_execution_mode",
+        "worktree_strategy",
+        "context_length_policy",
+        "context_policy",
+    ):
+        projected = _optional_string(
+            value, key, "invalid_org_chart", maximum=256
+        )
+        if projected is not None:
+            result[key] = projected
+    if "allowed_execution_modes" in value:
+        allowed_execution_modes = _validate_string_list(
+            value.get("allowed_execution_modes"),
+            "invalid_org_chart",
+            item_maximum=128,
+            maximum_items=16,
+        )
+        if len(set(allowed_execution_modes)) != len(allowed_execution_modes):
+            raise PackValidationError("invalid_org_chart")
+        result["allowed_execution_modes"] = allowed_execution_modes
+    if "side_effects_allowed" in value:
+        side_effects_allowed = value.get("side_effects_allowed")
+        if not isinstance(side_effects_allowed, bool):
+            raise PackValidationError("invalid_org_chart")
+        result["side_effects_allowed"] = side_effects_allowed
+    return result
+
+
+def _validate_role(value: Any, seen: set[str]) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise PackValidationError("invalid_org_chart")
     role_id = _required_string(value.get("id"), "invalid_org_chart")
@@ -180,12 +243,172 @@ def _validate_role(value: Any, seen: set[str]) -> dict[str, str]:
     summary = _required_string(
         value.get("summary"), "invalid_org_chart", maximum=4_096
     )
-    return {
+    result: dict[str, Any] = {
         "id": role_id,
         "label": label,
         "title": title,
         "summary": summary,
     }
+    for key in (
+        "position",
+        "model",
+        "mission",
+        "reports_to",
+        "activation",
+    ):
+        projected = _optional_string(value, key, "invalid_org_chart")
+        if projected is not None:
+            result[key] = projected
+    for key in ("responsibilities", "tool_focus", "invoke_for"):
+        if key in value:
+            result[key] = _validate_string_list(value.get(key), "invalid_org_chart")
+    if "runtime_policy" in value:
+        result["runtime_policy"] = _validate_runtime_policy(
+            value.get("runtime_policy")
+        )
+    return result
+
+
+def _validate_overview(value: Any) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise PackValidationError("invalid_org_chart")
+    result: dict[str, Any] = {
+        key: projected
+        for key in ("title", "description")
+        if (
+            projected := _optional_string(
+                value, key, "invalid_org_chart", maximum=4_096
+            )
+        )
+        is not None
+    }
+    if "badges" in value:
+        result["badges"] = _validate_string_list(
+            value.get("badges"),
+            "invalid_org_chart",
+            item_maximum=128,
+            maximum_items=16,
+        )
+    return result
+
+
+def _validate_verification_levels(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, list) or len(value) > _MAX_VERIFICATION_LEVELS:
+        raise PackValidationError("invalid_org_chart")
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for level in value:
+        if not isinstance(level, Mapping):
+            raise PackValidationError("invalid_org_chart")
+        level_id = _required_string(
+            level.get("id"), "invalid_org_chart", maximum=64
+        )
+        if not _DISPLAY_ID_PATTERN.fullmatch(level_id) or level_id in seen:
+            raise PackValidationError("invalid_org_chart")
+        seen.add(level_id)
+        result.append(
+            {
+                "id": level_id,
+                "label": _required_string(
+                    level.get("label"), "invalid_org_chart", maximum=256
+                ),
+                "detail": _required_string(
+                    level.get("detail"), "invalid_org_chart", maximum=2_048
+                ),
+            }
+        )
+    return result
+
+
+def _validate_invoke_matrix(
+    value: Any, role_ids: set[str]
+) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or len(value) > _MAX_INVOKE_ROWS:
+        raise PackValidationError("invalid_org_chart")
+    result: list[dict[str, Any]] = []
+    for row in value:
+        if not isinstance(row, Mapping):
+            raise PackValidationError("invalid_org_chart")
+        primary_role_id = _required_string(
+            row.get("primary_role_id"), "invalid_org_chart", maximum=64
+        )
+        supporting_role_ids = _validate_string_list(
+            row.get("supporting_role_ids"),
+            "invalid_org_chart",
+            item_maximum=64,
+            maximum_items=16,
+        )
+        if (
+            primary_role_id not in role_ids
+            or any(role_id not in role_ids for role_id in supporting_role_ids)
+            or len(set(supporting_role_ids)) != len(supporting_role_ids)
+        ):
+            raise PackValidationError("invalid_org_chart")
+        result.append(
+            {
+                "primary_role_id": primary_role_id,
+                "supporting_role_ids": supporting_role_ids,
+                "trigger": _required_string(
+                    row.get("trigger"), "invalid_org_chart", maximum=2_048
+                ),
+                "verification": _required_string(
+                    row.get("verification"), "invalid_org_chart", maximum=2_048
+                ),
+            }
+        )
+    return result
+
+
+def _validate_role_aliases(
+    value: Any, role_ids: set[str]
+) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or len(value) > _MAX_ALIAS_GROUPS:
+        raise PackValidationError("invalid_org_chart")
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for group in value:
+        if not isinstance(group, Mapping):
+            raise PackValidationError("invalid_org_chart")
+        role_id = _required_string(
+            group.get("role_id"), "invalid_org_chart", maximum=64
+        )
+        aliases = _validate_string_list(
+            group.get("aliases"), "invalid_org_chart", item_maximum=256
+        )
+        if (
+            role_id not in role_ids
+            or role_id in seen
+            or len(set(aliases)) != len(aliases)
+        ):
+            raise PackValidationError("invalid_org_chart")
+        seen.add(role_id)
+        result.append(
+            {
+                "role_id": role_id,
+                "aliases": aliases,
+            }
+        )
+    return result
+
+
+def _validate_proposed_capabilities(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, list) or len(value) > _MAX_PROPOSED_CAPABILITIES:
+        raise PackValidationError("invalid_org_chart")
+    result: list[dict[str, str]] = []
+    for proposal in value:
+        if not isinstance(proposal, Mapping):
+            raise PackValidationError("invalid_org_chart")
+        result.append(
+            {
+                "name": _required_string(
+                    proposal.get("name"), "invalid_org_chart", maximum=256
+                ),
+                "detail": _required_string(
+                    proposal.get("detail"), "invalid_org_chart", maximum=2_048
+                ),
+            }
+        )
+    return result
 
 
 def _validate_org_chart(
@@ -213,17 +436,55 @@ def _validate_org_chart(
         roles = section.get("roles")
         if not isinstance(roles, list):
             raise PackValidationError("invalid_org_chart")
-        projected_roles: list[dict[str, str]] = []
+        projected_roles: list[dict[str, Any]] = []
         for role in roles:
             projected_roles.append(_validate_role(role, role_ids))
             role_count += 1
             if role_count > _MAX_ROLES:
                 raise PackValidationError("invalid_org_chart")
-        projected_sections.append(
-            {"id": section_id, "label": section_label, "roles": projected_roles}
+        projected_section: dict[str, Any] = {
+            "id": section_id,
+            "label": section_label,
+            "roles": projected_roles,
+        }
+        for key in ("description", "lane"):
+            projected = _optional_string(
+                section, key, "invalid_org_chart", maximum=2_048
+            )
+            if projected is not None:
+                projected_section[key] = projected
+        projected_sections.append(projected_section)
+    organization: dict[str, Any] = {
+        "lead": projected_lead,
+        "sections": projected_sections,
+    }
+    if "overview" in document:
+        organization["overview"] = _validate_overview(document.get("overview"))
+    if "workflow_steps" in document:
+        organization["workflow_steps"] = _validate_string_list(
+            document.get("workflow_steps"),
+            "invalid_org_chart",
+            item_maximum=512,
+            maximum_items=_MAX_WORKFLOW_STEPS,
+        )
+    if "verification_levels" in document:
+        organization["verification_levels"] = _validate_verification_levels(
+            document.get("verification_levels")
+        )
+    if "invoke_matrix" in document:
+        organization["invoke_matrix"] = _validate_invoke_matrix(
+            document.get("invoke_matrix"), role_ids
+        )
+    if "role_aliases" in document:
+        organization["role_aliases"] = _validate_role_aliases(
+            document.get("role_aliases"), role_ids
+        )
+    if "proposed_capabilities" in document:
+        organization["proposed_capabilities"] = _validate_proposed_capabilities(
+            document.get("proposed_capabilities")
         )
     return (
-        {"lead": projected_lead, "sections": projected_sections},
+        organization,
         role_ids,
         {"sections": len(sections), "roles": role_count},
     )

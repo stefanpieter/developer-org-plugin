@@ -10,6 +10,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PACK_LOADER_PATH = REPO_ROOT / "dashboard" / "pack_loader.py"
+DEMO_PACK = REPO_ROOT / "demo-pack"
 
 
 def load_pack_loader():
@@ -112,6 +113,220 @@ def test_loads_configured_compatible_pack_and_counts_roles(tmp_path: Path):
     assert "source" not in loaded
 
 
+def test_repository_demo_pack_exercises_complete_optional_rich_contract():
+    loader = load_pack_loader()
+
+    loaded = loader.load_organization_pack(DEMO_PACK)
+    organization = loaded["organization"]
+    roles = [organization["lead"]] + [
+        role
+        for section in organization["sections"]
+        for role in section["roles"]
+    ]
+
+    assert loaded["counts"] == {"sections": 3, "roles": 7}
+    assert organization["overview"]["title"] == "Hermes agent org chart"
+    assert len(organization["workflow_steps"]) == 8
+    assert [level["id"] for level in organization["verification_levels"]] == [
+        "V1",
+        "V2",
+        "V3",
+        "V4",
+    ]
+    assert len(organization["invoke_matrix"]) == 9
+    assert len(organization["role_aliases"]) == 4
+    assert organization["proposed_capabilities"]
+    assert all(section.get("description") and section.get("lane") for section in organization["sections"])
+    for role in roles:
+        assert set(
+            (
+                "position",
+                "model",
+                "mission",
+                "reports_to",
+                "activation",
+                "responsibilities",
+                "tool_focus",
+                "invoke_for",
+                "runtime_policy",
+            )
+        ) <= set(role)
+
+
+def test_load_projects_optional_rich_org_chart_fields(tmp_path: Path):
+    loader = load_pack_loader()
+    pack = write_demo_pack(tmp_path)
+    chart_path = pack / "org-chart.yaml"
+    chart = yaml.safe_load(chart_path.read_text(encoding="utf-8"))
+    chart.update(
+        {
+            "overview": {
+                "title": "Hermes agent org chart",
+                "description": "A pack-defined operating model.",
+                "badges": ["Lead-directed", "Verification gated"],
+            },
+            "workflow_steps": ["Route the request", "Verify the result"],
+            "verification_levels": [
+                {
+                    "id": "V1",
+                    "label": "Logical verification",
+                    "detail": "Check behavior and implementation logic.",
+                }
+            ],
+            "invoke_matrix": [
+                {
+                    "primary_role_id": "software-developer",
+                    "supporting_role_ids": ["delivery-lead"],
+                    "trigger": "A reviewed change is ready to build.",
+                    "verification": "Run the required checks.",
+                }
+            ],
+            "role_aliases": [
+                {
+                    "role_id": "software-developer",
+                    "aliases": ["Builder", "Implementer"],
+                }
+            ],
+            "proposed_capabilities": [
+                {
+                    "name": "Accessibility specialist",
+                    "detail": "Proposed for focused accessibility reviews.",
+                }
+            ],
+        }
+    )
+    chart["lead"].update(
+        {
+            "position": "Executive lead",
+            "model": "Host-selected model",
+            "mission": "Own delivery from request through evidence.",
+            "reports_to": "Operator",
+            "activation": "Always active",
+            "responsibilities": ["Route work", "Confirm completion"],
+            "tool_focus": ["Planning", "Verification"],
+            "invoke_for": ["Orchestration"],
+            "runtime_policy": {
+                "default_execution_mode": "persistent_role_instance",
+                "worktree_strategy": "shared",
+                "allowed_execution_modes": [
+                    "persistent_role_instance",
+                    "delegated_subagent",
+                ],
+                "context_length_policy": "max_supported",
+                "context_policy": "full_context",
+                "side_effects_allowed": True,
+            },
+        }
+    )
+    chart["sections"][0].update(
+        {
+            "description": "Roles that build and verify changes.",
+            "lane": "Delivery",
+        }
+    )
+    chart["sections"][0]["roles"][0].update(
+        {
+            "position": "Implementation specialist",
+            "model": "Pack-selected model policy",
+            "mission": "Build approved changes.",
+            "reports_to": "Delivery Lead",
+            "activation": "After approval",
+            "responsibilities": ["Write tests", "Implement changes"],
+            "tool_focus": ["Code", "Tests"],
+            "invoke_for": ["Feature work", "Bug fixes"],
+            "runtime_policy": {
+                "default_execution_mode": "standalone_fresh_session",
+                "worktree_strategy": "isolated_required",
+            },
+        }
+    )
+    chart_path.write_text(yaml.safe_dump(chart, sort_keys=False), encoding="utf-8")
+
+    loaded = loader.load_organization_pack(pack)["organization"]
+
+    assert loaded["overview"] == chart["overview"]
+    assert loaded["workflow_steps"] == chart["workflow_steps"]
+    assert loaded["verification_levels"] == chart["verification_levels"]
+    assert loaded["invoke_matrix"] == chart["invoke_matrix"]
+    assert loaded["role_aliases"] == chart["role_aliases"]
+    assert loaded["proposed_capabilities"] == chart["proposed_capabilities"]
+    assert loaded["lead"]["runtime_policy"] == chart["lead"]["runtime_policy"]
+    assert loaded["sections"][0]["description"] == chart["sections"][0]["description"]
+    assert loaded["sections"][0]["lane"] == chart["sections"][0]["lane"]
+    assert loaded["sections"][0]["roles"][0] == chart["sections"][0]["roles"][0]
+
+
+def test_rejects_duplicate_runtime_allowed_execution_modes(tmp_path: Path):
+    loader = load_pack_loader()
+    pack = write_demo_pack(tmp_path)
+    chart_path = pack / "org-chart.yaml"
+    chart = yaml.safe_load(chart_path.read_text(encoding="utf-8"))
+    chart["lead"]["runtime_policy"] = {
+        "allowed_execution_modes": [
+            "standalone_fresh_session",
+            "standalone_fresh_session",
+        ]
+    }
+    chart_path.write_text(yaml.safe_dump(chart, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(loader.PackValidationError) as caught:
+        loader.load_organization_pack(pack)
+
+    assert caught.value.code == "invalid_org_chart"
+    assert str(pack) not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "invalid_case",
+    [
+        "workflow_cardinality",
+        "role_list_cardinality",
+        "unknown_invoke_role",
+        "unknown_alias_role",
+        "duplicate_verification_id",
+    ],
+)
+def test_rejects_excessive_or_inconsistent_rich_org_chart_fields(
+    tmp_path: Path, invalid_case: str
+):
+    loader = load_pack_loader()
+    pack = write_demo_pack(tmp_path)
+    chart_path = pack / "org-chart.yaml"
+    chart = yaml.safe_load(chart_path.read_text(encoding="utf-8"))
+
+    if invalid_case == "workflow_cardinality":
+        chart["workflow_steps"] = [f"Step {index}" for index in range(33)]
+    elif invalid_case == "role_list_cardinality":
+        chart["lead"]["responsibilities"] = [
+            f"Responsibility {index}" for index in range(65)
+        ]
+    elif invalid_case == "unknown_invoke_role":
+        chart["invoke_matrix"] = [
+            {
+                "primary_role_id": "unpublished-role",
+                "supporting_role_ids": ["delivery-lead"],
+                "trigger": "A trigger",
+                "verification": "A verification gate",
+            }
+        ]
+    elif invalid_case == "unknown_alias_role":
+        chart["role_aliases"] = [
+            {"role_id": "unpublished-role", "aliases": ["Unknown"]}
+        ]
+    else:
+        chart["verification_levels"] = [
+            {"id": "V1", "label": "First", "detail": "First detail"},
+            {"id": "V1", "label": "Duplicate", "detail": "Duplicate detail"},
+        ]
+    chart_path.write_text(yaml.safe_dump(chart, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(loader.PackValidationError) as caught:
+        loader.load_organization_pack(pack)
+
+    assert caught.value.code == "invalid_org_chart"
+    assert str(pack) not in str(caught.value)
+
+
 @pytest.mark.parametrize("operation", ["load", "asset"])
 def test_pack_operations_accept_symlinked_ancestor(
     tmp_path: Path, operation: str
@@ -189,7 +404,7 @@ def test_rejects_plugin_incompatible_pack(tmp_path: Path):
         loader.load_organization_pack(pack)
 
     assert caught.value.code == "incompatible_plugin_version"
-    assert "0.1.0" not in str(caught.value)
+    assert "0.1.1" not in str(caught.value)
 
 
 def test_rejects_configured_pack_path_with_traversal(tmp_path: Path):
